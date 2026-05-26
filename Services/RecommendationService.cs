@@ -1,12 +1,13 @@
 using FleetIQ.Models;
+using Microsoft.Extensions.Logging;
 
 namespace FleetIQ.Services;
 
-public class RecommendationService(FleetAnalyticsService analyticsService)
+public class RecommendationService(FleetAnalyticsService analyticsService, ILogger<RecommendationService> logger)
 {
-    public async Task<List<Recommendation>> GetRecommendationsAsync()
+    public async Task<List<Recommendation>> GetRecommendationsAsync(CancellationToken cancellationToken = default)
     {
-        var scorecards = await analyticsService.GetVehicleScorecardsAsync();
+        var scorecards = await analyticsService.GetVehicleScorecardsAsync(cancellationToken);
         var recommendations = new List<Recommendation>();
 
         foreach (var vehicle in scorecards)
@@ -101,6 +102,7 @@ public class RecommendationService(FleetAnalyticsService analyticsService)
             });
         }
 
+        logger.LogInformation("Generated {Count} recommendations from {VehicleCount} vehicles.", recommendations.Count, scorecards.Count);
         return recommendations;
     }
 }

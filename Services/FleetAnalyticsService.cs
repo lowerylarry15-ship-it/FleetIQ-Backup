@@ -6,10 +6,10 @@ namespace FleetIQ.Services;
 
 public class FleetAnalyticsService(IDbContextFactory<AppDbContext> dbFactory)
 {
-    public async Task<DashboardSummary> GetDashboardSummaryAsync()
+    public async Task<DashboardSummary> GetDashboardSummaryAsync(CancellationToken cancellationToken = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var vehicles = await LoadVehicles(db);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var vehicles = await LoadVehicles(db, cancellationToken);
         var scorecards = vehicles.Select(BuildScorecard).ToList();
 
         return new DashboardSummary
@@ -25,14 +25,14 @@ public class FleetAnalyticsService(IDbContextFactory<AppDbContext> dbFactory)
         };
     }
 
-    public async Task<List<VehicleScorecard>> GetVehicleScorecardsAsync()
+    public async Task<List<VehicleScorecard>> GetVehicleScorecardsAsync(CancellationToken cancellationToken = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var vehicles = await LoadVehicles(db);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var vehicles = await LoadVehicles(db, cancellationToken);
         return vehicles.Select(BuildScorecard).OrderByDescending(v => v.TrueMonthlyProfit).ToList();
     }
 
-    private static Task<List<Vehicle>> LoadVehicles(AppDbContext db)
+    private static Task<List<Vehicle>> LoadVehicles(AppDbContext db, CancellationToken cancellationToken)
     {
         return db.Vehicles
             .Include(v => v.Trips)
@@ -42,7 +42,7 @@ public class FleetAnalyticsService(IDbContextFactory<AppDbContext> dbFactory)
             .Include(v => v.ValueSnapshots)
             .AsSplitQuery()
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
     private static VehicleScorecard BuildScorecard(Vehicle vehicle)

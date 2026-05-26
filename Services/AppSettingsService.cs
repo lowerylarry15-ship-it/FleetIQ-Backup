@@ -6,17 +6,13 @@ namespace FleetIQ.Services;
 
 public class AppSettingsService(IDbContextFactory<AppDbContext> dbFactory)
 {
-    private static readonly SemaphoreSlim EnsureTableGate = new(1, 1);
-    private static bool tableEnsured;
-
-    public async Task<AppSetting> GetSettingsAsync()
+    public async Task<AppSetting> GetSettingsAsync(CancellationToken cancellationToken = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        await EnsureTableAsync(db);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
 
         var existing = await db.AppSettings
             .OrderBy(a => a.Id)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
         if (existing is not null)
         {
             return existing;
@@ -24,18 +20,17 @@ public class AppSettingsService(IDbContextFactory<AppDbContext> dbFactory)
 
         var defaults = BuildDefaultSettings();
         db.AppSettings.Add(defaults);
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(cancellationToken);
         return defaults;
     }
 
-    public async Task<AppSetting> SaveSettingsAsync(AppSetting input)
+    public async Task<AppSetting> SaveSettingsAsync(AppSetting input, CancellationToken cancellationToken = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        await EnsureTableAsync(db);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
 
         var existing = await db.AppSettings
             .OrderBy(a => a.Id)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
         if (existing is null)
         {
             existing = BuildDefaultSettings();
@@ -51,7 +46,7 @@ public class AppSettingsService(IDbContextFactory<AppDbContext> dbFactory)
         existing.DefaultMonthlyInsuranceAllocationMethod = input.DefaultMonthlyInsuranceAllocationMethod.Trim();
         existing.DefaultMonthlyPaymentAllocationMethod = input.DefaultMonthlyPaymentAllocationMethod.Trim();
 
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(cancellationToken);
         return existing;
     }
 
@@ -70,41 +65,4 @@ public class AppSettingsService(IDbContextFactory<AppDbContext> dbFactory)
         };
     }
 
-    private static async Task EnsureTableAsync(AppDbContext db)
-    {
-        if (tableEnsured)
-        {
-            return;
-        }
-
-        await EnsureTableGate.WaitAsync();
-        try
-        {
-            if (tableEnsured)
-            {
-                return;
-            }
-
-        const string sql = """
-            CREATE TABLE IF NOT EXISTS "AppSettings" (
-                "Id" INTEGER NOT NULL CONSTRAINT "PK_AppSettings" PRIMARY KEY AUTOINCREMENT,
-                "DefaultDepreciationPerMile" REAL NOT NULL,
-                "MaintenanceDueSoonMileageThreshold" INTEGER NOT NULL,
-                "MaintenanceDueSoonDaysThreshold" INTEGER NOT NULL,
-                "DefaultRepairReservePerMile" REAL NOT NULL,
-                "DefaultCleaningCostPerTrip" REAL NOT NULL,
-                "PreferredCurrencySymbol" TEXT NOT NULL,
-                "DefaultMonthlyInsuranceAllocationMethod" TEXT NOT NULL,
-                "DefaultMonthlyPaymentAllocationMethod" TEXT NOT NULL
-            );
-            """;
-
-            await db.Database.ExecuteSqlRawAsync(sql);
-            tableEnsured = true;
-        }
-        finally
-        {
-            EnsureTableGate.Release();
-        }
-    }
 }

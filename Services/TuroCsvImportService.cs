@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FleetIQ.Services;
 
-public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
+public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory, ILogger<TuroCsvImportService> logger)
 {
     private static readonly string[] RequiredHeaders =
     {
@@ -22,28 +22,25 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
         "GuestNotes"
     };
 
-    public async Task<TuroTripImportPreview> BuildPreviewAsync(string csvContent)
+    public async Task<TuroTripImportPreview> BuildPreviewAsync(string csvContent, CancellationToken cancellationToken = default)
     {
         var preview = new TuroTripImportPreview();
         if (string.IsNullOrWhiteSpace(csvContent))
         {
-            preview.FileError = "The uploaded file is empty.";
+            preview.FileError = "MISSING_REQUIRED_VALUE: The uploaded file is empty.";
             return preview;
         }
 
-        var lines = csvContent
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Split('\n');
+        var lines = CsvImportSupport.SplitLines(csvContent);
 
         if (lines.Length == 0 || string.IsNullOrWhiteSpace(lines[0]))
         {
-            preview.FileError = "CSV header row is missing.";
+            preview.FileError = "MISSING_REQUIRED_VALUE: CSV header row is missing.";
             return preview;
         }
 
-        var headers = ParseCsvLine(lines[0]);
-        var headerIndex = BuildHeaderIndex(headers);
+        var headers = CsvImportSupport.ParseCsvLine(lines[0]);
+        var headerIndex = CsvImportSupport.BuildHeaderIndex(headers);
 
         var missingHeaders = RequiredHeaders
             .Where(h => !headerIndex.ContainsKey(h))
@@ -51,34 +48,19 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
 
         if (missingHeaders.Count > 0)
         {
-            preview.FileError = $"CSV is missing required header(s): {string.Join(", ", missingHeaders)}.";
+            preview.FileError = $"MISSING_REQUIRED_VALUE: CSV is missing required header(s): {string.Join(", ", missingHeaders)}.";
             return preview;
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var vehicles = await db.Vehicles
             .AsNoTracking()
             .OrderBy(v => v.Id)
-            .ToListAsync();
-        var existingTrips = await db.Trips
-            .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
-        var byDisplayName = vehicles
-            .GroupBy(v => Normalize($"{v.Year} {v.Make} {v.Model}"))
-            .ToDictionary(g => g.Key, g => g.First());
-
-        var byLicense = vehicles
-            .Where(v => !string.IsNullOrWhiteSpace(v.LicensePlate))
-            .GroupBy(v => Normalize(v.LicensePlate))
-            .ToDictionary(g => g.Key, g => g.First());
-
-        var byVin = vehicles
-            .Where(v => !string.IsNullOrWhiteSpace(v.Vin))
-            .GroupBy(v => Normalize(v.Vin))
-            .ToDictionary(g => g.Key, g => g.First());
-
+        var vehicleLookup = CsvImportSupport.BuildVehicleLookup(vehicles);
         var vehicleMatchSet = new HashSet<int>();
+        var provisionalValidRows = new List<TuroTripImportRow>();
 
         for (var i = 1; i < lines.Length; i++)
         {
@@ -89,19 +71,19 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
             }
 
             var rowNumber = i + 1;
-            var values = ParseCsvLine(line);
+            var values = CsvImportSupport.ParseCsvLine(line);
             var row = new TuroTripImportRow
             {
                 RowNumber = rowNumber,
-                SourceVehicle = GetValue(values, headerIndex, "Vehicle")
+                SourceVehicle = CsvImportSupport.GetValue(values, headerIndex, "Vehicle")
             };
 
-            var errors = new List<string>();
+            var errors = new List<ImportRowError>();
 
-            var matchedVehicle = FindVehicle(row.SourceVehicle, byDisplayName, byLicense, byVin);
+            var matchedVehicle = vehicleLookup.FindVehicle(row.SourceVehicle);
             if (matchedVehicle is null)
             {
-                errors.Add("Vehicle could not be matched by display name, license plate, or VIN.");
+                errors.Add(new ImportRowError(ImportErrorCode.UnmatchedVehicle, "Vehicle could not be matched by display name, license plate, or VIN."));
             }
             else
             {
@@ -110,27 +92,27 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
                 vehicleMatchSet.Add(matchedVehicle.Id);
             }
 
-            if (!TryParseRequiredDate(GetValue(values, headerIndex, "BookingDate"), out var bookingDate))
+            if (!TryParseRequiredDate(CsvImportSupport.GetValue(values, headerIndex, "BookingDate"), out var bookingDate))
             {
-                errors.Add("BookingDate is required and must be a valid date.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidDate, "BookingDate is required and must be a valid date."));
             }
             else
             {
                 row.BookingDate = bookingDate;
             }
 
-            if (!TryParseRequiredDate(GetValue(values, headerIndex, "TripStartDate"), out var tripStartDate))
+            if (!TryParseRequiredDate(CsvImportSupport.GetValue(values, headerIndex, "TripStartDate"), out var tripStartDate))
             {
-                errors.Add("TripStartDate is required and must be a valid date.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidDate, "TripStartDate is required and must be a valid date."));
             }
             else
             {
                 row.TripStartDate = tripStartDate;
             }
 
-            if (!TryParseRequiredDate(GetValue(values, headerIndex, "TripEndDate"), out var tripEndDate))
+            if (!TryParseRequiredDate(CsvImportSupport.GetValue(values, headerIndex, "TripEndDate"), out var tripEndDate))
             {
-                errors.Add("TripEndDate is required and must be a valid date.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidDate, "TripEndDate is required and must be a valid date."));
             }
             else
             {
@@ -139,98 +121,102 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
 
             if (row.TripStartDate.HasValue && row.TripEndDate.HasValue && row.TripEndDate.Value.Date < row.TripStartDate.Value.Date)
             {
-                errors.Add("TripEndDate cannot be before TripStartDate.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidDateRange, "TripEndDate cannot be before TripStartDate."));
             }
 
-            if (!TryParseNonNegativeDecimal(GetValue(values, headerIndex, "GrossTripPrice"), out var grossTripPrice))
+            if (!TryParseNonNegativeDecimal(CsvImportSupport.GetValue(values, headerIndex, "GrossTripPrice"), out var grossTripPrice))
             {
-                errors.Add("GrossTripPrice must be a valid non-negative amount.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidNumber, "GrossTripPrice must be a valid non-negative amount."));
             }
             else
             {
                 row.GrossTripPrice = grossTripPrice;
             }
 
-            if (!TryParseNonNegativeDecimal(GetValue(values, headerIndex, "TuroPayout"), out var turoPayout))
+            if (!TryParseNonNegativeDecimal(CsvImportSupport.GetValue(values, headerIndex, "TuroPayout"), out var turoPayout))
             {
-                errors.Add("TuroPayout must be a valid non-negative amount.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidNumber, "TuroPayout must be a valid non-negative amount."));
             }
             else
             {
                 row.TuroPayout = turoPayout;
             }
 
-            if (!TryParseNonNegativeDecimal(GetValue(values, headerIndex, "Reimbursements"), out var reimbursements))
+            if (!TryParseNonNegativeDecimal(CsvImportSupport.GetValue(values, headerIndex, "Reimbursements"), out var reimbursements))
             {
-                errors.Add("Reimbursements must be a valid non-negative amount.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidNumber, "Reimbursements must be a valid non-negative amount."));
             }
             else
             {
                 row.Reimbursements = reimbursements;
             }
 
-            if (!TryParseNonNegativeInt(GetValue(values, headerIndex, "MilesDriven"), out var milesDriven))
+            if (!TryParseNonNegativeInt(CsvImportSupport.GetValue(values, headerIndex, "MilesDriven"), out var milesDriven))
             {
-                errors.Add("MilesDriven must be a valid non-negative whole number.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidNumber, "MilesDriven must be a valid non-negative whole number."));
             }
             else
             {
                 row.MilesDriven = milesDriven;
             }
 
-            if (!TryParseBool(GetValue(values, headerIndex, "DeliveryEnabled"), out var deliveryEnabled))
+            if (!TryParseBool(CsvImportSupport.GetValue(values, headerIndex, "DeliveryEnabled"), out var deliveryEnabled))
             {
-                errors.Add("DeliveryEnabled must be true/false, yes/no, or 1/0.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidBoolean, "DeliveryEnabled must be true/false, yes/no, or 1/0."));
             }
             else
             {
                 row.DeliveryEnabled = deliveryEnabled;
             }
 
-            if (!TryParseBool(GetValue(values, headerIndex, "AirportDeliveryEnabled"), out var airportDeliveryEnabled))
+            if (!TryParseBool(CsvImportSupport.GetValue(values, headerIndex, "AirportDeliveryEnabled"), out var airportDeliveryEnabled))
             {
-                errors.Add("AirportDeliveryEnabled must be true/false, yes/no, or 1/0.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidBoolean, "AirportDeliveryEnabled must be true/false, yes/no, or 1/0."));
             }
             else
             {
                 row.AirportDeliveryEnabled = airportDeliveryEnabled;
             }
 
-            row.GuestNotes = GetValue(values, headerIndex, "GuestNotes");
+            row.GuestNotes = CsvImportSupport.GetValue(values, headerIndex, "GuestNotes");
 
             if (errors.Count == 0)
             {
-                if (IsPossibleDuplicate(row, existingTrips))
-                {
-                    row.WarningMessage = "Possible duplicate already exists.";
-                    preview.DuplicateRows.Add(row);
-                }
-                else
-                {
-                    preview.ValidRows.Add(row);
-                }
+                provisionalValidRows.Add(row);
             }
             else
             {
-                row.ErrorMessage = string.Join(" ", errors);
+                row.ErrorCodes = errors.Select(e => e.Code).Distinct().ToList();
+                row.ErrorMessage = CsvImportSupport.BuildErrorMessage(errors);
                 preview.InvalidRows.Add(row);
             }
         }
 
+        await ClassifyDuplicatesAsync(db, provisionalValidRows, preview, cancellationToken);
+
         preview.NumberOfVehiclesMatched = vehicleMatchSet.Count;
         preview.TotalEstimatedPayout = preview.ValidRows.Sum(r => r.TuroPayout ?? 0m);
+
+        logger.LogInformation(
+            "Turo preview built. Valid={ValidCount}, Duplicates={DuplicateCount}, Invalid={InvalidCount}, VehiclesMatched={VehiclesMatched}",
+            preview.ValidRows.Count,
+            preview.DuplicateRows.Count,
+            preview.InvalidRows.Count,
+            preview.NumberOfVehiclesMatched);
 
         return preview;
     }
 
-    public async Task<TuroTripImportResult> ImportValidRowsAsync(List<TuroTripImportRow> validRows)
+    public async Task<TuroTripImportResult> ImportValidRowsAsync(List<TuroTripImportRow> validRows, CancellationToken cancellationToken = default)
     {
         if (validRows.Count == 0)
         {
             return new TuroTripImportResult { ImportedCount = 0 };
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var addedRows = 0;
 
         foreach (var row in validRows)
         {
@@ -262,70 +248,80 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
                 AirportDeliveryEnabled = row.AirportDeliveryEnabled.Value,
                 Notes = row.GuestNotes ?? string.Empty
             });
+            addedRows++;
         }
 
-        var importedCount = await db.SaveChangesAsync();
-        return new TuroTripImportResult { ImportedCount = importedCount };
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        logger.LogInformation("Turo rows imported in transaction. Added={AddedRows}", addedRows);
+        return new TuroTripImportResult { ImportedCount = addedRows };
     }
 
-    private static Dictionary<string, int> BuildHeaderIndex(List<string> headers)
+    private static async Task ClassifyDuplicatesAsync(
+        AppDbContext db,
+        List<TuroTripImportRow> provisionalValidRows,
+        TuroTripImportPreview preview,
+        CancellationToken cancellationToken)
     {
-        var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < headers.Count; i++)
+        if (provisionalValidRows.Count == 0)
         {
-            var key = headers[i].Trim();
-            if (!index.ContainsKey(key))
+            return;
+        }
+
+        var vehicleIds = provisionalValidRows
+            .Where(r => r.MatchedVehicleId.HasValue)
+            .Select(r => r.MatchedVehicleId!.Value)
+            .Distinct()
+            .ToList();
+
+        var startMin = provisionalValidRows.Where(r => r.TripStartDate.HasValue).Min(r => r.TripStartDate!.Value).Date;
+        var startMax = provisionalValidRows.Where(r => r.TripStartDate.HasValue).Max(r => r.TripStartDate!.Value).Date;
+        var endMin = provisionalValidRows.Where(r => r.TripEndDate.HasValue).Min(r => r.TripEndDate!.Value).Date;
+        var endMax = provisionalValidRows.Where(r => r.TripEndDate.HasValue).Max(r => r.TripEndDate!.Value).Date;
+
+        var candidateTrips = await db.Trips
+            .AsNoTracking()
+            .Where(t => vehicleIds.Contains(t.VehicleId))
+            .Where(t => t.StartDate >= startMin && t.StartDate <= startMax)
+            .Where(t => t.EndDate >= endMin && t.EndDate <= endMax)
+            .ToListAsync(cancellationToken);
+
+        var baseKeys = candidateTrips
+            .Select(t => $"{t.VehicleId}|{t.StartDate.Date:yyyyMMdd}|{t.EndDate.Date:yyyyMMdd}|{t.TuroPayout}")
+            .ToHashSet(StringComparer.Ordinal);
+
+        var mileageKeys = candidateTrips
+            .Select(t => $"{t.VehicleId}|{t.StartDate.Date:yyyyMMdd}|{t.EndDate.Date:yyyyMMdd}|{t.TuroPayout}|{t.MilesDriven}")
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var row in provisionalValidRows)
+        {
+            if (!row.MatchedVehicleId.HasValue || !row.TripStartDate.HasValue || !row.TripEndDate.HasValue || !row.TuroPayout.HasValue)
             {
-                index[key] = i;
+                preview.ValidRows.Add(row);
+                continue;
+            }
+
+            var baseKey = $"{row.MatchedVehicleId.Value}|{row.TripStartDate.Value.Date:yyyyMMdd}|{row.TripEndDate.Value.Date:yyyyMMdd}|{row.TuroPayout.Value}";
+            var mileageKey = row.MilesDriven.HasValue
+                ? $"{baseKey}|{row.MilesDriven.Value}"
+                : string.Empty;
+
+            var isDuplicate = row.MilesDriven.HasValue
+                ? mileageKeys.Contains(mileageKey)
+                : baseKeys.Contains(baseKey);
+
+            if (isDuplicate)
+            {
+                row.WarningMessage = "DUPLICATE_ROW: Possible duplicate already exists.";
+                preview.DuplicateRows.Add(row);
+            }
+            else
+            {
+                preview.ValidRows.Add(row);
             }
         }
-
-        return index;
-    }
-
-    private static Vehicle? FindVehicle(
-        string rawValue,
-        IReadOnlyDictionary<string, Vehicle> byDisplayName,
-        IReadOnlyDictionary<string, Vehicle> byLicense,
-        IReadOnlyDictionary<string, Vehicle> byVin)
-    {
-        var normalized = Normalize(rawValue);
-        if (string.IsNullOrWhiteSpace(normalized))
-        {
-            return null;
-        }
-
-        if (byDisplayName.TryGetValue(normalized, out var byNameMatch))
-        {
-            return byNameMatch;
-        }
-
-        if (byLicense.TryGetValue(normalized, out var byLicenseMatch))
-        {
-            return byLicenseMatch;
-        }
-
-        if (byVin.TryGetValue(normalized, out var byVinMatch))
-        {
-            return byVinMatch;
-        }
-
-        return null;
-    }
-
-    private static string GetValue(IReadOnlyList<string> values, IReadOnlyDictionary<string, int> headerIndex, string key)
-    {
-        if (!headerIndex.TryGetValue(key, out var index))
-        {
-            return string.Empty;
-        }
-
-        if (index < 0 || index >= values.Count)
-        {
-            return string.Empty;
-        }
-
-        return values[index].Trim();
     }
 
     private static bool TryParseRequiredDate(string value, out DateTime parsed)
@@ -385,86 +381,6 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
         parsed = false;
         return false;
     }
-
-    private static bool IsPossibleDuplicate(TuroTripImportRow row, IReadOnlyList<Trip> existingTrips)
-    {
-        if (!row.MatchedVehicleId.HasValue || !row.TripStartDate.HasValue || !row.TripEndDate.HasValue || !row.TuroPayout.HasValue)
-        {
-            return false;
-        }
-
-        foreach (var trip in existingTrips)
-        {
-            if (trip.VehicleId != row.MatchedVehicleId.Value)
-            {
-                continue;
-            }
-
-            if (trip.StartDate.Date != row.TripStartDate.Value.Date ||
-                trip.EndDate.Date != row.TripEndDate.Value.Date ||
-                trip.TuroPayout != row.TuroPayout.Value)
-            {
-                continue;
-            }
-
-            if (row.MilesDriven.HasValue && trip.MilesDriven != row.MilesDriven.Value)
-            {
-                continue;
-            }
-
-            return true;
-        }
-
-        return false;
-    }
-
-    private static string Normalize(string value)
-    {
-        return new string(value
-            .Trim()
-            .ToLowerInvariant()
-            .Where(char.IsLetterOrDigit)
-            .ToArray());
-    }
-
-    private static List<string> ParseCsvLine(string line)
-    {
-        var values = new List<string>();
-        var current = new System.Text.StringBuilder();
-        var inQuotes = false;
-
-        for (var i = 0; i < line.Length; i++)
-        {
-            var c = line[i];
-
-            if (c == '"')
-            {
-                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
-                {
-                    current.Append('"');
-                    i++;
-                }
-                else
-                {
-                    inQuotes = !inQuotes;
-                }
-
-                continue;
-            }
-
-            if (c == ',' && !inQuotes)
-            {
-                values.Add(current.ToString());
-                current.Clear();
-                continue;
-            }
-
-            current.Append(c);
-        }
-
-        values.Add(current.ToString());
-        return values;
-    }
 }
 
 public class TuroTripImportPreview
@@ -495,6 +411,7 @@ public class TuroTripImportRow
     public string GuestNotes { get; set; } = string.Empty;
     public string WarningMessage { get; set; } = string.Empty;
     public string ErrorMessage { get; set; } = string.Empty;
+    public List<string> ErrorCodes { get; set; } = new();
 }
 
 public class TuroTripImportResult

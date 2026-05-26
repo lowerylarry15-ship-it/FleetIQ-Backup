@@ -4,12 +4,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FleetIQ.Services;
 
-public class DashboardService(IDbContextFactory<AppDbContext> dbFactory, AppSettingsService appSettingsService, VehicleImageService vehicleImageService)
+public class DashboardService(IDbContextFactory<AppDbContext> dbFactory, AppSettingsService appSettingsService, VehicleImageService vehicleImageService, ILogger<DashboardService> logger)
 {
-    public async Task<DashboardReport> GetDashboardReportAsync()
+    public async Task<DashboardReport> GetDashboardReportAsync(CancellationToken cancellationToken = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var settings = await appSettingsService.GetSettingsAsync();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var settings = await appSettingsService.GetSettingsAsync(cancellationToken);
 
         var vehicles = await db.Vehicles
             .Include(v => v.Trips)
@@ -19,7 +19,7 @@ public class DashboardService(IDbContextFactory<AppDbContext> dbFactory, AppSett
             .Include(v => v.ValueSnapshots)
             .AsSplitQuery()
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var monthStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         var nextMonth = monthStart.AddMonths(1);
@@ -66,7 +66,7 @@ public class DashboardService(IDbContextFactory<AppDbContext> dbFactory, AppSett
         var bestVehicle = bestVehicleCard?.VehicleName ?? "N/A";
         var worstVehicle = worstVehicleCard?.VehicleName ?? "N/A";
 
-        return new DashboardReport
+        var report = new DashboardReport
         {
             PreferredCurrencySymbol = settings.PreferredCurrencySymbol,
             TotalActiveVehicles = vehicles.Count(v => v.Status == VehicleStatus.Active),
@@ -94,6 +94,9 @@ public class DashboardService(IDbContextFactory<AppDbContext> dbFactory, AppSett
                 totalTrueProfit,
                 bestVehicle)
         };
+
+        logger.LogInformation("Dashboard report generated. Vehicles={Vehicles}, Trips={Trips}, Profit={Profit}", vehicles.Count, totalTrips, totalTrueProfit);
+        return report;
     }
 
     private static VehicleMonthScorecard BuildVehicleMonthScorecard(Vehicle vehicle, DateTime monthStart, DateTime nextMonth, AppSetting settings, VehicleImageService vehicleImageService)

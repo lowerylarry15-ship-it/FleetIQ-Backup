@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="FleetIQ.csproj" />
+  <Project Path="FleetIQ.Tests/FleetIQ.Tests.csproj" />
+</Solution>

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FleetIQ.Services;
 
-public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFactory)
+public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFactory, ILogger<MaintenanceCsvImportService> logger)
 {
     private static readonly string[] RequiredHeaders =
     {
@@ -19,28 +19,25 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
         "Notes"
     };
 
-    public async Task<MaintenanceImportPreview> BuildPreviewAsync(string csvContent)
+    public async Task<MaintenanceImportPreview> BuildPreviewAsync(string csvContent, CancellationToken cancellationToken = default)
     {
         var preview = new MaintenanceImportPreview();
         if (string.IsNullOrWhiteSpace(csvContent))
         {
-            preview.FileError = "The uploaded file is empty.";
+            preview.FileError = "MISSING_REQUIRED_VALUE: The uploaded file is empty.";
             return preview;
         }
 
-        var lines = csvContent
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Split('\n');
+        var lines = CsvImportSupport.SplitLines(csvContent);
 
         if (lines.Length == 0 || string.IsNullOrWhiteSpace(lines[0]))
         {
-            preview.FileError = "CSV header row is missing.";
+            preview.FileError = "MISSING_REQUIRED_VALUE: CSV header row is missing.";
             return preview;
         }
 
-        var headers = ParseCsvLine(lines[0]);
-        var headerIndex = BuildHeaderIndex(headers);
+        var headers = CsvImportSupport.ParseCsvLine(lines[0]);
+        var headerIndex = CsvImportSupport.BuildHeaderIndex(headers);
 
         var missingHeaders = RequiredHeaders
             .Where(h => !headerIndex.ContainsKey(h))
@@ -48,34 +45,19 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
 
         if (missingHeaders.Count > 0)
         {
-            preview.FileError = $"CSV is missing required header(s): {string.Join(", ", missingHeaders)}.";
+            preview.FileError = $"MISSING_REQUIRED_VALUE: CSV is missing required header(s): {string.Join(", ", missingHeaders)}.";
             return preview;
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var vehicles = await db.Vehicles
             .AsNoTracking()
             .OrderBy(v => v.Id)
-            .ToListAsync();
-        var existingMaintenanceRecords = await db.MaintenanceRecords
-            .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
-        var byDisplayName = vehicles
-            .GroupBy(v => Normalize($"{v.Year} {v.Make} {v.Model}"))
-            .ToDictionary(g => g.Key, g => g.First());
-
-        var byLicense = vehicles
-            .Where(v => !string.IsNullOrWhiteSpace(v.LicensePlate))
-            .GroupBy(v => Normalize(v.LicensePlate))
-            .ToDictionary(g => g.Key, g => g.First());
-
-        var byVin = vehicles
-            .Where(v => !string.IsNullOrWhiteSpace(v.Vin))
-            .GroupBy(v => Normalize(v.Vin))
-            .ToDictionary(g => g.Key, g => g.First());
-
+        var vehicleLookup = CsvImportSupport.BuildVehicleLookup(vehicles);
         var vehicleMatchSet = new HashSet<int>();
+        var provisionalValidRows = new List<MaintenanceImportRow>();
 
         for (var i = 1; i < lines.Length; i++)
         {
@@ -86,21 +68,21 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
             }
 
             var rowNumber = i + 1;
-            var values = ParseCsvLine(line);
+            var values = CsvImportSupport.ParseCsvLine(line);
             var row = new MaintenanceImportRow
             {
                 RowNumber = rowNumber,
-                SourceVehicle = GetValue(values, headerIndex, "Vehicle"),
-                ServiceName = GetValue(values, headerIndex, "ServiceName"),
-                Notes = GetValue(values, headerIndex, "Notes")
+                SourceVehicle = CsvImportSupport.GetValue(values, headerIndex, "Vehicle"),
+                ServiceName = CsvImportSupport.GetValue(values, headerIndex, "ServiceName"),
+                Notes = CsvImportSupport.GetValue(values, headerIndex, "Notes")
             };
 
-            var errors = new List<string>();
+            var errors = new List<ImportRowError>();
 
-            var matchedVehicle = FindVehicle(row.SourceVehicle, byDisplayName, byLicense, byVin);
+            var matchedVehicle = vehicleLookup.FindVehicle(row.SourceVehicle);
             if (matchedVehicle is null)
             {
-                errors.Add("Vehicle could not be matched by display name, license plate, or VIN.");
+                errors.Add(new ImportRowError(ImportErrorCode.UnmatchedVehicle, "Vehicle could not be matched by display name, license plate, or VIN."));
             }
             else
             {
@@ -111,31 +93,31 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
 
             if (string.IsNullOrWhiteSpace(row.ServiceName))
             {
-                errors.Add("ServiceName is required.");
+                errors.Add(new ImportRowError(ImportErrorCode.MissingRequiredValue, "ServiceName is required."));
             }
 
-            var statusRaw = GetValue(values, headerIndex, "Status");
+            var statusRaw = CsvImportSupport.GetValue(values, headerIndex, "Status");
             if (!TryParseMaintenanceStatus(statusRaw, out var status))
             {
-                errors.Add("Status must be one of: Good, Due Soon, Overdue, Completed, In Shop.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidEnumValue, "Status must be one of: Good, Due Soon, Overdue, Completed, In Shop."));
             }
             else
             {
                 row.Status = status;
             }
 
-            if (!TryParseOptionalDate(GetValue(values, headerIndex, "DueDate"), out var dueDate))
+            if (!TryParseOptionalDate(CsvImportSupport.GetValue(values, headerIndex, "DueDate"), out var dueDate))
             {
-                errors.Add("DueDate must be a valid date when provided.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidDate, "DueDate must be a valid date when provided."));
             }
             else
             {
                 row.DueDate = dueDate;
             }
 
-            if (!TryParseOptionalDate(GetValue(values, headerIndex, "CompletedDate"), out var completedDate))
+            if (!TryParseOptionalDate(CsvImportSupport.GetValue(values, headerIndex, "CompletedDate"), out var completedDate))
             {
-                errors.Add("CompletedDate must be a valid date when provided.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidDate, "CompletedDate must be a valid date when provided."));
             }
             else
             {
@@ -144,21 +126,21 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
 
             if (row.DueDate.HasValue && row.CompletedDate.HasValue && row.CompletedDate.Value.Date < row.DueDate.Value.Date)
             {
-                errors.Add("CompletedDate cannot be before DueDate when both are provided.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidDateRange, "CompletedDate cannot be before DueDate when both are provided."));
             }
 
-            if (!TryParseOptionalNonNegativeInt(GetValue(values, headerIndex, "DueMileage"), out var dueMileage))
+            if (!TryParseOptionalNonNegativeInt(CsvImportSupport.GetValue(values, headerIndex, "DueMileage"), out var dueMileage))
             {
-                errors.Add("DueMileage must be a non-negative whole number when provided.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidNumber, "DueMileage must be a non-negative whole number when provided."));
             }
             else
             {
                 row.DueMileage = dueMileage;
             }
 
-            if (!TryParseOptionalNonNegativeInt(GetValue(values, headerIndex, "CompletedMileage"), out var completedMileage))
+            if (!TryParseOptionalNonNegativeInt(CsvImportSupport.GetValue(values, headerIndex, "CompletedMileage"), out var completedMileage))
             {
-                errors.Add("CompletedMileage must be a non-negative whole number when provided.");
+                errors.Add(new ImportRowError(ImportErrorCode.InvalidNumber, "CompletedMileage must be a non-negative whole number when provided."));
             }
             else
             {
@@ -167,35 +149,39 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
 
             if (errors.Count == 0)
             {
-                if (IsPossibleDuplicate(row, existingMaintenanceRecords))
-                {
-                    row.WarningMessage = "Possible duplicate already exists.";
-                    preview.DuplicateRows.Add(row);
-                }
-                else
-                {
-                    preview.ValidRows.Add(row);
-                }
+                provisionalValidRows.Add(row);
             }
             else
             {
-                row.ErrorMessage = string.Join(" ", errors);
+                row.ErrorCodes = errors.Select(e => e.Code).Distinct().ToList();
+                row.ErrorMessage = CsvImportSupport.BuildErrorMessage(errors);
                 preview.InvalidRows.Add(row);
             }
         }
 
+        await ClassifyDuplicatesAsync(db, provisionalValidRows, preview, cancellationToken);
         preview.NumberOfVehiclesMatched = vehicleMatchSet.Count;
+
+        logger.LogInformation(
+            "Maintenance preview built. Valid={ValidCount}, Duplicates={DuplicateCount}, Invalid={InvalidCount}, VehiclesMatched={VehiclesMatched}",
+            preview.ValidRows.Count,
+            preview.DuplicateRows.Count,
+            preview.InvalidRows.Count,
+            preview.NumberOfVehiclesMatched);
+
         return preview;
     }
 
-    public async Task<MaintenanceImportResult> ImportValidRowsAsync(List<MaintenanceImportRow> validRows)
+    public async Task<MaintenanceImportResult> ImportValidRowsAsync(List<MaintenanceImportRow> validRows, CancellationToken cancellationToken = default)
     {
         if (validRows.Count == 0)
         {
             return new MaintenanceImportResult { ImportedCount = 0 };
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var addedRows = 0;
 
         foreach (var row in validRows)
         {
@@ -229,70 +215,72 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
                 LastCompletedMileage = row.CompletedMileage,
                 Notes = notes
             });
+            addedRows++;
         }
 
-        var importedCount = await db.SaveChangesAsync();
-        return new MaintenanceImportResult { ImportedCount = importedCount };
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        logger.LogInformation("Maintenance rows imported in transaction. Added={AddedRows}", addedRows);
+        return new MaintenanceImportResult { ImportedCount = addedRows };
     }
 
-    private static Dictionary<string, int> BuildHeaderIndex(List<string> headers)
+    private static async Task ClassifyDuplicatesAsync(
+        AppDbContext db,
+        List<MaintenanceImportRow> provisionalValidRows,
+        MaintenanceImportPreview preview,
+        CancellationToken cancellationToken)
     {
-        var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < headers.Count; i++)
+        if (provisionalValidRows.Count == 0)
         {
-            var key = headers[i].Trim();
-            if (!index.ContainsKey(key))
+            return;
+        }
+
+        var vehicleIds = provisionalValidRows
+            .Where(r => r.MatchedVehicleId.HasValue)
+            .Select(r => r.MatchedVehicleId!.Value)
+            .Distinct()
+            .ToList();
+
+        var serviceNames = provisionalValidRows
+            .Select(r => CsvImportSupport.Normalize(r.ServiceName ?? string.Empty))
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct()
+            .ToList();
+
+        var candidates = await db.MaintenanceRecords
+            .AsNoTracking()
+            .Where(m => vehicleIds.Contains(m.VehicleId))
+            .Where(m => serviceNames.Contains(CsvImportSupport.Normalize(m.ServiceName)))
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in provisionalValidRows)
+        {
+            if (!row.MatchedVehicleId.HasValue || string.IsNullOrWhiteSpace(row.ServiceName))
             {
-                index[key] = i;
+                preview.ValidRows.Add(row);
+                continue;
+            }
+
+            var normalizedServiceName = CsvImportSupport.Normalize(row.ServiceName);
+            var isDuplicate = candidates.Any(record =>
+                record.VehicleId == row.MatchedVehicleId.Value &&
+                CsvImportSupport.Normalize(record.ServiceName) == normalizedServiceName &&
+                (!row.DueDate.HasValue || (record.NextDueDate.HasValue && record.NextDueDate.Value == DateOnly.FromDateTime(row.DueDate.Value))) &&
+                (!row.CompletedDate.HasValue || (record.LastCompletedDate.HasValue && record.LastCompletedDate.Value == DateOnly.FromDateTime(row.CompletedDate.Value))) &&
+                (!row.DueMileage.HasValue || (record.NextDueMileage.HasValue && record.NextDueMileage.Value == row.DueMileage.Value)) &&
+                (!row.CompletedMileage.HasValue || (record.LastCompletedMileage.HasValue && record.LastCompletedMileage.Value == row.CompletedMileage.Value)));
+
+            if (isDuplicate)
+            {
+                row.WarningMessage = "DUPLICATE_ROW: Possible duplicate already exists.";
+                preview.DuplicateRows.Add(row);
+            }
+            else
+            {
+                preview.ValidRows.Add(row);
             }
         }
-
-        return index;
-    }
-
-    private static Vehicle? FindVehicle(
-        string rawValue,
-        IReadOnlyDictionary<string, Vehicle> byDisplayName,
-        IReadOnlyDictionary<string, Vehicle> byLicense,
-        IReadOnlyDictionary<string, Vehicle> byVin)
-    {
-        var normalized = Normalize(rawValue);
-        if (string.IsNullOrWhiteSpace(normalized))
-        {
-            return null;
-        }
-
-        if (byDisplayName.TryGetValue(normalized, out var byNameMatch))
-        {
-            return byNameMatch;
-        }
-
-        if (byLicense.TryGetValue(normalized, out var byLicenseMatch))
-        {
-            return byLicenseMatch;
-        }
-
-        if (byVin.TryGetValue(normalized, out var byVinMatch))
-        {
-            return byVinMatch;
-        }
-
-        return null;
-    }
-
-    private static string GetValue(IReadOnlyList<string> values, IReadOnlyDictionary<string, int> headerIndex, string key)
-    {
-        if (!headerIndex.TryGetValue(key, out var index))
-        {
-            return string.Empty;
-        }
-
-        if (index < 0 || index >= values.Count)
-        {
-            return string.Empty;
-        }
-
-        return values[index].Trim();
     }
 
     private static bool TryParseOptionalDate(string value, out DateTime? parsed)
@@ -344,7 +332,7 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
             return false;
         }
 
-        var normalized = Normalize(value);
+        var normalized = CsvImportSupport.Normalize(value);
         return normalized switch
         {
             "good" => SetStatus(MaintenanceStatus.Good, out parsed),
@@ -360,112 +348,6 @@ public class MaintenanceCsvImportService(IDbContextFactory<AppDbContext> dbFacto
     {
         parsed = status;
         return true;
-    }
-
-    private static bool IsPossibleDuplicate(MaintenanceImportRow row, IReadOnlyList<MaintenanceRecord> existingMaintenanceRecords)
-    {
-        if (!row.MatchedVehicleId.HasValue || string.IsNullOrWhiteSpace(row.ServiceName))
-        {
-            return false;
-        }
-
-        var normalizedServiceName = Normalize(row.ServiceName);
-        if (string.IsNullOrWhiteSpace(normalizedServiceName))
-        {
-            return false;
-        }
-
-        foreach (var record in existingMaintenanceRecords)
-        {
-            if (record.VehicleId != row.MatchedVehicleId.Value || Normalize(record.ServiceName) != normalizedServiceName)
-            {
-                continue;
-            }
-
-            if (row.DueDate.HasValue)
-            {
-                if (!record.NextDueDate.HasValue || record.NextDueDate.Value != DateOnly.FromDateTime(row.DueDate.Value))
-                {
-                    continue;
-                }
-            }
-
-            if (row.CompletedDate.HasValue)
-            {
-                if (!record.LastCompletedDate.HasValue || record.LastCompletedDate.Value != DateOnly.FromDateTime(row.CompletedDate.Value))
-                {
-                    continue;
-                }
-            }
-
-            if (row.DueMileage.HasValue)
-            {
-                if (!record.NextDueMileage.HasValue || record.NextDueMileage.Value != row.DueMileage.Value)
-                {
-                    continue;
-                }
-            }
-
-            if (row.CompletedMileage.HasValue)
-            {
-                if (!record.LastCompletedMileage.HasValue || record.LastCompletedMileage.Value != row.CompletedMileage.Value)
-                {
-                    continue;
-                }
-            }
-
-            return true;
-        }
-
-        return false;
-    }
-
-    private static string Normalize(string value)
-    {
-        return new string(value
-            .Trim()
-            .ToLowerInvariant()
-            .Where(char.IsLetterOrDigit)
-            .ToArray());
-    }
-
-    private static List<string> ParseCsvLine(string line)
-    {
-        var values = new List<string>();
-        var current = new System.Text.StringBuilder();
-        var inQuotes = false;
-
-        for (var i = 0; i < line.Length; i++)
-        {
-            var c = line[i];
-
-            if (c == '"')
-            {
-                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
-                {
-                    current.Append('"');
-                    i++;
-                }
-                else
-                {
-                    inQuotes = !inQuotes;
-                }
-
-                continue;
-            }
-
-            if (c == ',' && !inQuotes)
-            {
-                values.Add(current.ToString());
-                current.Clear();
-                continue;
-            }
-
-            current.Append(c);
-        }
-
-        values.Add(current.ToString());
-        return values;
     }
 }
 
@@ -493,6 +375,7 @@ public class MaintenanceImportRow
     public string Notes { get; set; } = string.Empty;
     public string WarningMessage { get; set; } = string.Empty;
     public string ErrorMessage { get; set; } = string.Empty;
+    public List<string> ErrorCodes { get; set; } = new();
 }
 
 public class MaintenanceImportResult
