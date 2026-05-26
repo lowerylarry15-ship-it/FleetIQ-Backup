@@ -18,4 +18,10 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="FleetIQ.Tests/**/*.cs" />
+    <EmbeddedResource Remove="FleetIQ.Tests/**" />
+    <None Remove="FleetIQ.Tests/**" />
+  </ItemGroup>
 </Project>

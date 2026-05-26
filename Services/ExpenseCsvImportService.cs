@@ -206,14 +206,6 @@ public class ExpenseCsvImportService(IDbContextFactory<AppDbContext> dbFactory, 
             .Where(e => e.Date >= dateMin && e.Date <= dateMax)
             .ToListAsync(cancellationToken);
 
-        var exactKeys = candidates
-            .Select(e => $"{e.VehicleId}|{e.Date.Date:yyyyMMdd}|{e.Category}|{e.Amount}|{CsvImportSupport.Normalize(e.Vendor ?? string.Empty)}")
-            .ToHashSet(StringComparer.Ordinal);
-
-        var fallbackKeys = candidates
-            .Select(e => $"{e.VehicleId}|{e.Date.Date:yyyyMMdd}|{e.Category}|{e.Amount}")
-            .ToHashSet(StringComparer.Ordinal);
-
         foreach (var row in provisionalValidRows)
         {
             if (!row.MatchedVehicleId.HasValue || !row.Date.HasValue || !row.Category.HasValue || !row.Amount.HasValue)
@@ -222,13 +214,16 @@ public class ExpenseCsvImportService(IDbContextFactory<AppDbContext> dbFactory, 
                 continue;
             }
 
-            var vendorNormalized = CsvImportSupport.Normalize(row.Vendor ?? string.Empty);
-            var exactKey = $"{row.MatchedVehicleId.Value}|{row.Date.Value.Date:yyyyMMdd}|{row.Category.Value}|{row.Amount.Value}|{vendorNormalized}";
-            var fallbackKey = $"{row.MatchedVehicleId.Value}|{row.Date.Value.Date:yyyyMMdd}|{row.Category.Value}|{row.Amount.Value}";
-
-            var isDuplicate = !string.IsNullOrWhiteSpace(vendorNormalized)
-                ? exactKeys.Contains(exactKey)
-                : fallbackKeys.Contains(fallbackKey);
+            var isDuplicate = candidates.Any(e =>
+                e.VehicleId == row.MatchedVehicleId.Value &&
+                e.Date.Date == row.Date.Value.Date &&
+                e.Category == row.Category.Value &&
+                e.Amount == row.Amount.Value &&
+                (string.IsNullOrWhiteSpace(row.Vendor) ||
+                 string.Equals(
+                     (e.Vendor ?? string.Empty).Trim(),
+                     row.Vendor.Trim(),
+                     StringComparison.OrdinalIgnoreCase)));
 
             if (isDuplicate)
             {

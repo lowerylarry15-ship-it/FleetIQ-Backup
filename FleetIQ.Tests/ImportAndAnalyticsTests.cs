@@ -108,7 +108,7 @@ public class ImportAndAnalyticsTests
                 Amount = 50m
             });
 
-            db.ValueSnapshots.Add(new VehicleValueSnapshot
+            db.VehicleValueSnapshots.Add(new VehicleValueSnapshot
             {
                 VehicleId = vehicle.Id,
                 SnapshotDate = DateOnly.FromDateTime(monthStart),

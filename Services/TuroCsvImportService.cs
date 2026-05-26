@@ -287,14 +287,6 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory, ILo
             .Where(t => t.EndDate >= endMin && t.EndDate <= endMax)
             .ToListAsync(cancellationToken);
 
-        var baseKeys = candidateTrips
-            .Select(t => $"{t.VehicleId}|{t.StartDate.Date:yyyyMMdd}|{t.EndDate.Date:yyyyMMdd}|{t.TuroPayout}")
-            .ToHashSet(StringComparer.Ordinal);
-
-        var mileageKeys = candidateTrips
-            .Select(t => $"{t.VehicleId}|{t.StartDate.Date:yyyyMMdd}|{t.EndDate.Date:yyyyMMdd}|{t.TuroPayout}|{t.MilesDriven}")
-            .ToHashSet(StringComparer.Ordinal);
-
         foreach (var row in provisionalValidRows)
         {
             if (!row.MatchedVehicleId.HasValue || !row.TripStartDate.HasValue || !row.TripEndDate.HasValue || !row.TuroPayout.HasValue)
@@ -303,14 +295,12 @@ public class TuroCsvImportService(IDbContextFactory<AppDbContext> dbFactory, ILo
                 continue;
             }
 
-            var baseKey = $"{row.MatchedVehicleId.Value}|{row.TripStartDate.Value.Date:yyyyMMdd}|{row.TripEndDate.Value.Date:yyyyMMdd}|{row.TuroPayout.Value}";
-            var mileageKey = row.MilesDriven.HasValue
-                ? $"{baseKey}|{row.MilesDriven.Value}"
-                : string.Empty;
-
-            var isDuplicate = row.MilesDriven.HasValue
-                ? mileageKeys.Contains(mileageKey)
-                : baseKeys.Contains(baseKey);
+            var isDuplicate = candidateTrips.Any(t =>
+                t.VehicleId == row.MatchedVehicleId.Value &&
+                t.StartDate.Date == row.TripStartDate.Value.Date &&
+                t.EndDate.Date == row.TripEndDate.Value.Date &&
+                t.TuroPayout == row.TuroPayout.Value &&
+                (!row.MilesDriven.HasValue || t.MilesDriven == row.MilesDriven.Value));
 
             if (isDuplicate)
             {
