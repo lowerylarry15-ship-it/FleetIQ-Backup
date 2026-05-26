@@ -1,0 +1,293 @@
+@page "/"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject DashboardService DashboardService
+@inject OnboardingService OnboardingService
+@inject ValuationQualityService ValuationQualityService
+
+<PageTitle>FleetIQ Dashboard</PageTitle>
+
+<div class="dashboard-page">
+    <h1>Fleet Dashboard</h1>
+    <p class="muted">Track monthly fleet health, alerts, and next actions in one place.</p>
+
+@if (onboarding is null || report is null)
+{
+    <p>Loading dashboard...</p>
+}
+else
+{
+    @if (!onboarding.HasAnyVehicles)
+    {
+        <section class="panel dashboard-banner-panel first-run-banner">
+            <h2>Welcome to FleetIQ</h2>
+            <p>Start by completing the Setup Wizard so FleetIQ can track your vehicles, profit, maintenance, depreciation, and reports correctly.</p>
+            <div class="action-links">
+                <a class="button-link" href="/onboarding">Open Setup Wizard</a>
+                <a class="button-link secondary" href="/vehicles/add">Add First Vehicle</a>
+                <a class="button-link secondary" href="/help">Open Help / User Guide</a>
+            </div>
+        </section>
+    }
+    else if (!onboarding.CoreSetupComplete)
+    {
+        <section class="panel dashboard-banner-panel setup-reminder-banner">
+            <h2>Your fleet setup is incomplete.</h2>
+            <p>Review the Setup Wizard and Data Quality page to improve recommendations.</p>
+            <div class="action-links">
+                <a class="button-link" href="/onboarding">Continue Setup Wizard</a>
+                <a class="button-link secondary" href="/data-quality">Review Data Quality</a>
+            </div>
+        </section>
+    }
+
+    <section class="metric-grid dashboard-kpis">
+        <div class="metric-card">
+            <span>Total Active Vehicles</span>
+            <strong>@report.TotalActiveVehicles</strong>
+        </div>
+        <div class="metric-card">
+            <span>Monthly Turo Payout</span>
+            <strong>@Fmt(report.MonthlyTuroPayout)</strong>
+            <a class="dashboard-drill-link" href="/monthly-reports">Open Monthly Reports</a>
+        </div>
+        <div class="metric-card">
+            <span>Monthly Expenses</span>
+            <strong>@Fmt(report.MonthlyExpenses)</strong>
+            <a class="dashboard-drill-link" href="/expenses">Open Expenses</a>
+        </div>
+        <div class="metric-card highlight">
+            <span>Monthly True Profit</span>
+            <strong>@Fmt(report.MonthlyTrueProfit)</strong>
+            <a class="dashboard-drill-link" href="/monthly-reports">Review Monthly Report</a>
+        </div>
+        <div class="metric-card">
+            <span>Profit Per Mile</span>
+            <strong>@Fmt(report.ProfitPerMile)</strong>
+            <a class="dashboard-drill-link" href="/profit-intelligence">Open Profit Intelligence</a>
+        </div>
+        <div class="metric-card">
+            <span>Trips This Month</span>
+            <strong>@report.TripsThisMonth</strong>
+            <a class="dashboard-drill-link" href="/trips">Open Trips</a>
+        </div>
+        <div class="metric-card">
+            <span>Booked Days This Month</span>
+            <strong>@report.BookedDaysThisMonth</strong>
+        </div>
+        <div class="metric-card warning">
+            <span>Maintenance Due Soon</span>
+            <strong>@report.MaintenanceDueSoonCount</strong>
+            <a class="dashboard-drill-link" href="/maintenance-records">Open Maintenance Records</a>
+        </div>
+        <div class="metric-card warning">
+            <span>Overdue Maintenance</span>
+            <strong>@report.OverdueMaintenanceCount</strong>
+            <a class="dashboard-drill-link" href="/maintenance-records">Open Maintenance Records</a>
+        </div>
+        <div class="metric-card">
+            <span>Best Performing Vehicle</span>
+            @if (report.BestPerformingVehicleId.HasValue)
+            {
+                <strong><a href="@($"/vehicles/{report.BestPerformingVehicleId.Value}")">@report.BestPerformingVehicle</a></strong>
+                <a class="dashboard-drill-link" href="@($"/vehicles/{report.BestPerformingVehicleId.Value}")">Open Vehicle</a>
+            }
+            else
+            {
+                <strong>@report.BestPerformingVehicle</strong>
+            }
+        </div>
+        <div class="metric-card">
+            <span>Worst Performing Vehicle</span>
+            @if (report.WorstPerformingVehicleId.HasValue)
+            {
+                <strong><a href="@($"/vehicles/{report.WorstPerformingVehicleId.Value}")">@report.WorstPerformingVehicle</a></strong>
+                <a class="dashboard-drill-link" href="@($"/vehicles/{report.WorstPerformingVehicleId.Value}")">Open Vehicle</a>
+            }
+            else
+            {
+                <strong>@report.WorstPerformingVehicle</strong>
+            }
+        </div>
+    </section>
+
+    <section class="panel dashboard-actions">
+        <h2>Quick Actions</h2>
+        <div class="action-group">
+            <h3>Add Records</h3>
+            <div class="action-links">
+                <a class="button-link" href="/vehicles/add">Add Vehicle</a>
+                <a class="button-link" href="/trips/add">Add Trip</a>
+                <a class="button-link" href="/expenses/add">Add Expense</a>
+                <a class="button-link" href="/maintenance-records/add">Add Maintenance</a>
+                <a class="button-link" href="/values/add">Add Value Snapshot</a>
+                <a class="button-link" href="/listing-settings/add">Add Listing Settings Snapshot</a>
+            </div>
+        </div>
+        <div class="action-group">
+            <h3>Open Insights</h3>
+            <div class="action-links">
+                <a class="button-link secondary" href="/monthly-reports">Open Monthly Reports</a>
+                <a class="button-link secondary" href="/profit-intelligence">Open Profit Intelligence</a>
+                <a class="button-link secondary" href="/lifecycle-advisor">Open Lifecycle Advisor</a>
+            </div>
+        </div>
+    </section>
+
+    <section class="panel alert-panel warning-tone">
+        <h2>Valuation Warnings</h2>
+        <p><a class="dashboard-drill-link" href="/valuation-research">Open Valuation Research</a></p>
+        @if (valuationWarnings.Count == 0)
+        {
+            <p class="muted">No stale or missing valuation warnings.</p>
+        }
+        else
+        {
+            <ul class="dashboard-list">
+                @foreach (var item in valuationWarnings)
+                {
+                    <li>
+                        <a href="@($"/valuation-research?vehicleId={item.VehicleId}")">@item.VehicleName</a>
+                        <span>@string.Join("; ", item.Issues.Select(i => i.Message))</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="alert-grid">
+        <section class="panel alert-panel warning-tone">
+            <h2>Maintenance Due Soon</h2>
+            <p><a class="dashboard-drill-link" href="/maintenance-records">Open Maintenance Records</a></p>
+            @if (report.MaintenanceDueSoon.Count == 0)
+            {
+                <p class="muted">No vehicles currently due soon.</p>
+            }
+            else
+            {
+                <ul class="dashboard-list">
+                    @foreach (var vehicle in report.MaintenanceDueSoon)
+                    {
+                        <li>
+                            <img class="vehicle-thumb vehicle-thumb-small" src="@vehicle.VehicleImagePath" alt="@($"{vehicle.VehicleName} thumbnail")" loading="lazy" />
+                            <a href="@($"/vehicles/{vehicle.VehicleId}")">@vehicle.VehicleName</a>
+                            <span>True Profit: @Fmt(vehicle.TrueProfit)</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        <section class="panel alert-panel danger-tone">
+            <h2>Overdue Maintenance</h2>
+            <p><a class="dashboard-drill-link" href="/maintenance-records">Open Maintenance Records</a></p>
+            @if (report.OverdueMaintenance.Count == 0)
+            {
+                <p class="muted">No vehicles currently overdue.</p>
+            }
+            else
+            {
+                <ul class="dashboard-list">
+                    @foreach (var vehicle in report.OverdueMaintenance)
+                    {
+                        <li>
+                            <img class="vehicle-thumb vehicle-thumb-small" src="@vehicle.VehicleImagePath" alt="@($"{vehicle.VehicleName} thumbnail")" loading="lazy" />
+                            <a href="@($"/vehicles/{vehicle.VehicleId}")">@vehicle.VehicleName</a>
+                            <span>True Profit: @Fmt(vehicle.TrueProfit)</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        <section class="panel alert-panel danger-tone">
+            <h2>Vehicles Losing Money</h2>
+            <p><a class="dashboard-drill-link" href="/lifecycle-advisor">Open Lifecycle Advisor</a></p>
+            @if (report.VehiclesLosingMoney.Count == 0)
+            {
+                <p class="muted">No vehicles losing money this month.</p>
+            }
+            else
+            {
+                <ul class="dashboard-list">
+                    @foreach (var vehicle in report.VehiclesLosingMoney)
+                    {
+                        <li>
+                            <img class="vehicle-thumb vehicle-thumb-small" src="@vehicle.VehicleImagePath" alt="@($"{vehicle.VehicleName} thumbnail")" loading="lazy" />
+                            <a href="@($"/vehicles/{vehicle.VehicleId}")">@vehicle.VehicleName</a>
+                            <span>True Profit: @Fmt(vehicle.TrueProfit)</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        <section class="panel alert-panel neutral-tone">
+            <h2>Vehicles With Missing Data</h2>
+            <p><a class="dashboard-drill-link" href="/data-quality">Open Data Quality</a></p>
+            @if (report.VehiclesMissingData.Count == 0)
+            {
+                <p class="muted">No missing data alerts.</p>
+            }
+            else
+            {
+                <ul class="dashboard-list">
+                    @foreach (var vehicle in report.VehiclesMissingData)
+                    {
+                        <li>
+                            <img class="vehicle-thumb vehicle-thumb-small" src="@vehicle.VehicleImagePath" alt="@($"{vehicle.VehicleName} thumbnail")" loading="lazy" />
+                            <a href="@($"/vehicles/{vehicle.VehicleId}")">@vehicle.VehicleName</a>
+                            <span>Missing: @vehicle.MissingNotes</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </section>
+
+    <section class="panel next-actions-panel">
+        <h2>Recommended Next Actions</h2>
+        <ul class="next-actions-list">
+            @foreach (var action in report.RecommendedNextActions)
+            {
+                <li>
+                    @action.Text
+                    @if (!string.IsNullOrWhiteSpace(action.Href))
+                    {
+                        <a class="dashboard-drill-link" href="@action.Href">Open</a>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+</div>
+
+@code {
+    private DashboardReport? report;
+    private OnboardingReport? onboarding;
+    private List<VehicleValuationQualityResult> valuationWarnings = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var dashboardTask = DashboardService.GetDashboardReportAsync();
+        var onboardingTask = OnboardingService.GetReportAsync();
+        var valuationTask = ValuationQualityService.GetFleetValuationQualityAsync();
+
+        await Task.WhenAll(dashboardTask, onboardingTask, valuationTask);
+
+        report = await dashboardTask;
+        onboarding = await onboardingTask;
+        valuationWarnings = (await valuationTask)
+            .Where(v => v.HasStaleOrMissingValuation)
+            .OrderBy(v => v.VehicleName)
+            .ToList();
+    }
+
+    private string Fmt(decimal value)
+    {
+        var symbol = report?.PreferredCurrencySymbol ?? "$";
+        var sign = value < 0 ? "-" : string.Empty;
+        return $"{sign}{symbol}{Math.Abs(value):N2}";
+    }
+}

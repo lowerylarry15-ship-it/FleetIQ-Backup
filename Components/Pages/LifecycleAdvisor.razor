@@ -1,0 +1,103 @@
+@page "/lifecycle-advisor"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject LifecycleAdvisorService LifecycleService
+@inject ValuationQualityService ValuationQualityService
+
+<PageTitle>Lifecycle Advisor</PageTitle>
+
+<h1>Lifecycle Advisor</h1>
+<p class="muted">Rule-based Buy / Sell / Replace recommendations by vehicle.</p>
+
+@if (rows is null)
+{
+    <p>Loading lifecycle analysis...</p>
+}
+else
+{
+    <section class="panel">
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th>
+                    <th>Current Mileage</th>
+                    <th>Total Turo Payout</th>
+                    <th>Total Expenses</th>
+                    <th>Estimated Depreciation</th>
+                    <th>True Profit</th>
+                    <th>Profit / Mile</th>
+                    <th>Latest Market Value</th>
+                    <th>Loan Balance</th>
+                    <th>Estimated Equity</th>
+                    <th>Maintenance Risk</th>
+                    <th>Recommendation</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (rows.Count == 0)
+                {
+                    <tr>
+                        <td colspan="12">No vehicles available yet.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <td>
+                                <div class="vehicle-table-cell">
+                                    <img class="vehicle-thumb vehicle-thumb-small" src="@row.VehicleImagePath" alt="@($"{row.VehicleName} thumbnail")" loading="lazy" />
+                                    <a href="@($"/vehicles/{row.VehicleId}")">@row.VehicleName</a>
+                                </div>
+                            </td>
+                            <td>@row.CurrentMileage.ToString("N0")</td>
+                            <td>@Fmt(row, row.TotalTuroPayout)</td>
+                            <td>@Fmt(row, row.TotalExpenses)</td>
+                            <td>@Fmt(row, row.EstimatedDepreciation)</td>
+                            <td class="strong">@Fmt(row, row.TrueProfit)</td>
+                            <td>@Fmt(row, row.ProfitPerMile)</td>
+                            <td>@Fmt(row, row.LatestMarketValue)</td>
+                            <td>@(row.LoanBalance.HasValue ? Fmt(row, row.LoanBalance.Value) : "N/A")</td>
+                            <td>@Fmt(row, row.EstimatedEquity)</td>
+                            <td>@row.MaintenanceRisk</td>
+                            <td>
+                                <div>@row.Recommendation</div>
+                                @if (valuationAlertsByVehicleId.TryGetValue(row.VehicleId, out var valuationAlert))
+                                {
+                                    <div class="muted lifecycle-reliability-note">
+                                        Recommendation reliability may be reduced: @string.Join("; ", valuationAlert.Issues.Select(i => i.Message))
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    private List<LifecycleAdvisorRow>? rows;
+    private Dictionary<int, VehicleValuationQualityResult> valuationAlertsByVehicleId = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var rowsTask = LifecycleService.GetLifecycleRowsAsync();
+        var qualityTask = ValuationQualityService.GetFleetValuationQualityAsync();
+
+        await Task.WhenAll(rowsTask, qualityTask);
+
+        rows = await rowsTask;
+        valuationAlertsByVehicleId = (await qualityTask)
+            .Where(v => v.HasStaleOrMissingValuation)
+            .ToDictionary(v => v.VehicleId);
+    }
+
+    private static string Fmt(LifecycleAdvisorRow row, decimal value)
+    {
+        var symbol = string.IsNullOrWhiteSpace(row.PreferredCurrencySymbol) ? "$" : row.PreferredCurrencySymbol;
+        var sign = value < 0 ? "-" : string.Empty;
+        return $"{sign}{symbol}{Math.Abs(value):N2}";
+    }
+}

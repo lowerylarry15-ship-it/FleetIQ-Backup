@@ -1,0 +1,152 @@
+@page "/trips/add"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Add Trip Income</PageTitle>
+
+<h1>Add Trip Income</h1>
+<p class="muted">Record a completed or upcoming Turo trip and payout details.</p>
+
+@if (vehicleOptions.Count == 0)
+{
+    <section class="form-panel">
+        <p>No vehicles found. Add a vehicle first.</p>
+        <a class="button-link" href="/vehicles/add">Add Vehicle</a>
+    </section>
+}
+else
+{
+    <section class="form-panel">
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <p class="validation">@errorMessage</p>
+        }
+
+        <EditForm Model="model" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Vehicle</label>
+                    <InputSelect TValue="int" @bind-Value="model.VehicleId">
+                        @foreach (var vehicle in vehicleOptions)
+                        {
+                            <option value="@vehicle.Id">@vehicle.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Booking Date</label>
+                    <InputDate TValue="DateTime" @bind-Value="model.BookingDate" />
+                </div>
+
+                <div class="field">
+                    <label>Start Date</label>
+                    <InputDate TValue="DateTime" @bind-Value="model.StartDate" />
+                    <ValidationMessage For="@(() => model.StartDate)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>End Date</label>
+                    <InputDate TValue="DateTime" @bind-Value="model.EndDate" />
+                    <ValidationMessage For="@(() => model.EndDate)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Gross Trip Price</label>
+                    <InputNumber @bind-Value="model.GrossTripPrice" />
+                    <ValidationMessage For="@(() => model.GrossTripPrice)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Turo Payout</label>
+                    <InputNumber @bind-Value="model.TuroPayout" />
+                    <ValidationMessage For="@(() => model.TuroPayout)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Reimbursements</label>
+                    <InputNumber @bind-Value="model.Reimbursements" />
+                    <ValidationMessage For="@(() => model.Reimbursements)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Miles Driven</label>
+                    <InputNumber @bind-Value="model.MilesDriven" />
+                    <ValidationMessage For="@(() => model.MilesDriven)" class="validation" />
+                </div>
+
+                <div class="field checkbox-row">
+                    <InputCheckbox @bind-Value="model.DeliveryEnabled" />
+                    <label>Delivery Enabled</label>
+                </div>
+
+                <div class="field checkbox-row">
+                    <InputCheckbox @bind-Value="model.AirportDeliveryEnabled" />
+                    <label>Airport Delivery Enabled</label>
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="model.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Trip</button>
+                <a class="button-link secondary" href="@($"/vehicles/{model.VehicleId}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [SupplyParameterFromQuery]
+    public int? VehicleId { get; set; }
+
+    private readonly Trip model = new();
+    private readonly List<VehicleOption> vehicleOptions = new();
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var vehicles = await db.Vehicles
+            .AsNoTracking()
+            .OrderBy(v => v.Make)
+            .ThenBy(v => v.Model)
+            .Select(v => new VehicleOption(v.Id, $"{v.Year} {v.Make} {v.Model} ({v.LicensePlate})"))
+            .ToListAsync();
+
+        vehicleOptions.AddRange(vehicles);
+
+        if (vehicleOptions.Count == 0)
+        {
+            return;
+        }
+
+        var requestedVehicle = VehicleId ?? 0;
+        model.VehicleId = vehicleOptions.Any(v => v.Id == requestedVehicle)
+            ? requestedVehicle
+            : vehicleOptions[0].Id;
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (model.EndDate.Date < model.StartDate.Date)
+        {
+            errorMessage = "End date must be on or after start date.";
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        db.Trips.Add(model);
+        await db.SaveChangesAsync();
+        Nav.NavigateTo($"/vehicles/{model.VehicleId}");
+    }
+
+    private sealed record VehicleOption(int Id, string Name);
+}

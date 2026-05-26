@@ -1,0 +1,115 @@
+@page "/expenses/add"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Add Expense</PageTitle>
+
+<h1>Add Expense</h1>
+<p class="muted">Track variable and fixed costs per vehicle.</p>
+
+@if (vehicleOptions.Count == 0)
+{
+    <section class="form-panel">
+        <p>No vehicles found. Add a vehicle first.</p>
+        <a class="button-link" href="/vehicles/add">Add Vehicle</a>
+    </section>
+}
+else
+{
+    <section class="form-panel">
+        <EditForm Model="model" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Vehicle</label>
+                    <InputSelect TValue="int" @bind-Value="model.VehicleId">
+                        @foreach (var vehicle in vehicleOptions)
+                        {
+                            <option value="@vehicle.Id">@vehicle.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Date</label>
+                    <InputDate TValue="DateTime" @bind-Value="model.Date" />
+                </div>
+
+                <div class="field">
+                    <label>Category</label>
+                    <InputSelect TValue="ExpenseCategory" @bind-Value="model.Category">
+                        @foreach (var category in Enum.GetValues<ExpenseCategory>())
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Vendor</label>
+                    <InputText @bind-Value="model.Vendor" />
+                </div>
+
+                <div class="field">
+                    <label>Amount</label>
+                    <InputNumber @bind-Value="model.Amount" />
+                    <ValidationMessage For="@(() => model.Amount)" class="validation" />
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="model.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Expense</button>
+                <a class="button-link secondary" href="@($"/vehicles/{model.VehicleId}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [SupplyParameterFromQuery]
+    public int? VehicleId { get; set; }
+
+    private readonly Expense model = new();
+    private readonly List<VehicleOption> vehicleOptions = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var vehicles = await db.Vehicles
+            .AsNoTracking()
+            .OrderBy(v => v.Make)
+            .ThenBy(v => v.Model)
+            .Select(v => new VehicleOption(v.Id, $"{v.Year} {v.Make} {v.Model} ({v.LicensePlate})"))
+            .ToListAsync();
+
+        vehicleOptions.AddRange(vehicles);
+
+        if (vehicleOptions.Count == 0)
+        {
+            return;
+        }
+
+        var requestedVehicle = VehicleId ?? 0;
+        model.VehicleId = vehicleOptions.Any(v => v.Id == requestedVehicle)
+            ? requestedVehicle
+            : vehicleOptions[0].Id;
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        db.Expenses.Add(model);
+        await db.SaveChangesAsync();
+        Nav.NavigateTo($"/vehicles/{model.VehicleId}");
+    }
+
+    private sealed record VehicleOption(int Id, string Name);
+}

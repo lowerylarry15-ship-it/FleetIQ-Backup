@@ -1,0 +1,183 @@
+@page "/values/{Id:int}/edit"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Edit Vehicle Value Snapshot</PageTitle>
+
+@if (model is null)
+{
+    <p>Loading value snapshot...</p>
+}
+else
+{
+    <h1>Edit Vehicle Value Snapshot</h1>
+    <p class="muted">Update depreciation and valuation details.</p>
+
+    <section class="form-panel">
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <p class="validation">@errorMessage</p>
+        }
+
+        <EditForm Model="model" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Vehicle</label>
+                    <InputSelect TValue="int" @bind-Value="model.VehicleId">
+                        @foreach (var vehicle in vehicleOptions)
+                        {
+                            <option value="@vehicle.Id">@vehicle.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Snapshot Date</label>
+                    <InputDate TValue="DateOnly" @bind-Value="model.SnapshotDate" />
+                </div>
+
+                <div class="field">
+                    <label>Mileage</label>
+                    <InputNumber @bind-Value="model.Mileage" />
+                    <ValidationMessage For="@(() => model.Mileage)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Trade-In Value</label>
+                    <InputNumber @bind-Value="model.TradeInValue" />
+                    <ValidationMessage For="@(() => model.TradeInValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Private-Party Value</label>
+                    <InputNumber @bind-Value="model.PrivatePartyValue" />
+                    <ValidationMessage For="@(() => model.PrivatePartyValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Retail/Listing Value</label>
+                    <InputNumber TValue="decimal?" @bind-Value="model.RetailValue" />
+                    <ValidationMessage For="@(() => model.RetailValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Value Source</label>
+                    <InputText @bind-Value="model.ValueSource" />
+                </div>
+
+                <div class="field wide">
+                    <label>Source URL</label>
+                    <InputText @bind-Value="model.SourceUrl" placeholder="https://..." />
+                </div>
+
+                <div class="field">
+                    <label>Source Date</label>
+                    <InputDate TValue="DateOnly?" @bind-Value="model.SourceDate" />
+                </div>
+
+                <div class="field">
+                    <label>Mileage at Valuation</label>
+                    <InputNumber TValue="int?" @bind-Value="model.SourceMileage" />
+                </div>
+
+                <div class="field">
+                    <label>Condition</label>
+                    <InputText @bind-Value="model.Condition" />
+                </div>
+
+                <div class="field">
+                    <label>Confidence Level</label>
+                    <InputText @bind-Value="model.ConfidenceLevel" />
+                </div>
+
+                <div class="field wide">
+                    <label>Source Notes</label>
+                    <InputTextArea @bind-Value="model.SourceNotes" />
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="model.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Changes</button>
+                <a class="button-link secondary" href="@($"/values?vehicleId={model.VehicleId}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private VehicleValueSnapshot? model;
+    private readonly List<VehicleOption> vehicleOptions = new();
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var vehicles = await db.Vehicles
+            .AsNoTracking()
+            .OrderBy(v => v.Make)
+            .ThenBy(v => v.Model)
+            .Select(v => new VehicleOption(v.Id, $"{v.Year} {v.Make} {v.Model} ({v.LicensePlate})"))
+            .ToListAsync();
+
+        vehicleOptions.Clear();
+        vehicleOptions.AddRange(vehicles);
+
+        model = await db.VehicleValueSnapshots.AsNoTracking().FirstOrDefaultAsync(v => v.Id == Id);
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (model is null)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var snapshot = await db.VehicleValueSnapshots.FirstOrDefaultAsync(v => v.Id == Id);
+
+        if (snapshot is null)
+        {
+            errorMessage = "Value snapshot no longer exists.";
+            return;
+        }
+
+        snapshot.VehicleId = model.VehicleId;
+        snapshot.SnapshotDate = model.SnapshotDate;
+        snapshot.Mileage = model.Mileage;
+        snapshot.TradeInValue = model.TradeInValue;
+        snapshot.PrivatePartyValue = model.PrivatePartyValue;
+        snapshot.RetailValue = model.RetailValue;
+        snapshot.ValueSource = model.ValueSource;
+        snapshot.SourceUrl = model.SourceUrl;
+        snapshot.SourceDate = model.SourceDate;
+        snapshot.SourceMileage = model.SourceMileage;
+        snapshot.Condition = model.Condition;
+        snapshot.ConfidenceLevel = model.ConfidenceLevel;
+        snapshot.SourceNotes = model.SourceNotes;
+        snapshot.Source = model.Source;
+        snapshot.Notes = model.Notes;
+
+        if (!string.IsNullOrWhiteSpace(snapshot.ValueSource))
+        {
+            snapshot.Source = snapshot.ValueSource;
+        }
+
+        await db.SaveChangesAsync();
+        Nav.NavigateTo($"/values?vehicleId={snapshot.VehicleId}");
+    }
+
+    private sealed record VehicleOption(int Id, string Name);
+}

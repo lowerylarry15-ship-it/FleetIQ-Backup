@@ -1,0 +1,38 @@
+@page "/profit-advisor"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject RecommendationService RecommendationService
+
+<PageTitle>Profit Advisor</PageTitle>
+
+<h1>Profit Advisor</h1>
+<p class="muted">Rule-based recommendations from your current fleet data. Later, this becomes the AI reasoning layer.</p>
+
+@if (recommendations is null)
+{
+    <p>Loading recommendations...</p>
+}
+else
+{
+    <section class="recommendation-list">
+        @foreach (var recommendation in recommendations)
+        {
+            <article class="recommendation-card @recommendation.Severity.ToString().ToLowerInvariant()">
+                <div>
+                    <span class="category">@recommendation.Category</span>
+                    <h2>@recommendation.Title</h2>
+                    <p>@recommendation.Reasoning</p>
+                </div>
+                <strong>@((recommendation.Confidence * 100).ToString("N0"))%</strong>
+            </article>
+        }
+    </section>
+}
+
+@code {
+    private List<Recommendation>? recommendations;
+
+    protected override async Task OnInitializedAsync()
+    {
+        recommendations = await RecommendationService.GetRecommendationsAsync();
+    }
+}

@@ -1,0 +1,480 @@
+@page "/valuation-research"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject ValuationResearchService ResearchService
+@inject ValuationQualityService ValuationQualityService
+@inject NavigationManager Nav
+
+<PageTitle>Valuation Research</PageTitle>
+
+<h1>Vehicle Valuation Research Center</h1>
+<p class="muted">Use trusted external sources for manual research and store valuation snapshots with market comps.</p>
+
+<section class="panel warning-panel">
+    <p><strong>Disclaimer:</strong> FleetIQ does not automatically verify external valuation data. Values entered here are manual research snapshots and should be verified before making buy/sell decisions.</p>
+</section>
+
+@if (loading)
+{
+    <p>Loading valuation research data...</p>
+}
+else if (vehicleOptions.Count == 0 || selectedVehicle is null)
+{
+    <section class="form-panel">
+        <p>No vehicles found. Add a vehicle first.</p>
+        <a class="button-link" href="/vehicles/add">Add Vehicle</a>
+    </section>
+}
+else
+{
+    <section class="form-panel">
+        <div class="form-grid">
+            <div class="field">
+                <label>Select Vehicle</label>
+                <InputSelect TValue="int" @bind-Value="selectedVehicleId" @bind-Value:after="OnVehicleChanged">
+                    @foreach (var option in vehicleOptions)
+                    {
+                        <option value="@option.Id">@option.Name</option>
+                    }
+                </InputSelect>
+            </div>
+        </div>
+
+        <div class="valuation-vehicle-details">
+            <h2>Vehicle Details</h2>
+            <div class="valuation-detail-grid">
+                <div><strong>Year:</strong> @selectedVehicle.Year</div>
+                <div><strong>Make:</strong> @selectedVehicle.Make</div>
+                <div><strong>Model:</strong> @selectedVehicle.Model</div>
+                <div><strong>VIN:</strong> @(string.IsNullOrWhiteSpace(selectedVehicle.Vin) ? "Not provided" : selectedVehicle.Vin)</div>
+                <div><strong>License Plate:</strong> @(string.IsNullOrWhiteSpace(selectedVehicle.LicensePlate) ? "Not provided" : selectedVehicle.LicensePlate)</div>
+                <div><strong>Current Mileage:</strong> @selectedVehicle.CurrentMileage.ToString("N0")</div>
+                <div><strong>Color:</strong> @(string.IsNullOrWhiteSpace(selectedVehicle.Color) ? "Not provided" : selectedVehicle.Color)</div>
+                <div><strong>Body Type:</strong> @(selectedVehicle.BodyType?.ToString() ?? "Not provided")</div>
+            </div>
+
+            @if (valuationQuality is not null)
+            {
+                <section class="panel valuation-quality-card">
+                    <h3>Valuation Quality</h3>
+                    <p><span class="quality-pill @GetValuationStatusClass(valuationQuality.Status)">@valuationQuality.Status</span></p>
+                    <p class="muted">Latest source: @(string.IsNullOrWhiteSpace(valuationQuality.LatestValueSource) ? "Not provided" : valuationQuality.LatestValueSource)</p>
+                    <p class="muted">Latest source date: @(valuationQuality.LatestSourceDate?.ToString("yyyy-MM-dd") ?? "Not provided")</p>
+                    <p class="muted">Confidence level: @(string.IsNullOrWhiteSpace(valuationQuality.LatestConfidenceLevel) ? "Not provided" : valuationQuality.LatestConfidenceLevel)</p>
+                    @if (valuationQuality.Issues.Count > 0)
+                    {
+                        <ul class="issue-list">
+                            @foreach (var issue in valuationQuality.Issues)
+                            {
+                                <li>
+                                    <span class="quality-pill @GetValuationStatusClass(issue.Level)">@issue.Level</span>
+                                    @issue.Message
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p class="muted">Valuation quality checks passed.</p>
+                    }
+                </section>
+            }
+        </div>
+    </section>
+
+    <section class="panel">
+        <h2>Research Links</h2>
+        <p class="muted">Open a trusted source in a new tab, review values manually, then record your snapshot below.</p>
+        <div class="valuation-link-grid">
+            @foreach (var link in researchLinks)
+            {
+                <a class="button-link secondary" href="@link.Url" target="_blank" rel="noopener noreferrer">@link.Label</a>
+            }
+        </div>
+    </section>
+
+    <section class="form-panel">
+        <h2>Manual Valuation Snapshot</h2>
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <p class="validation">@errorMessage</p>
+        }
+
+        <EditForm Model="snapshotModel" OnValidSubmit="SaveSnapshotAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Snapshot Date</label>
+                    <InputDate TValue="DateOnly" @bind-Value="snapshotModel.SnapshotDate" />
+                </div>
+
+                <div class="field">
+                    <label>Mileage</label>
+                    <InputNumber @bind-Value="snapshotModel.Mileage" />
+                </div>
+
+                <div class="field">
+                    <label>Trade-In Value</label>
+                    <InputNumber @bind-Value="snapshotModel.TradeInValue" />
+                    <ValidationMessage For="@(() => snapshotModel.TradeInValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Private-Party Value</label>
+                    <InputNumber @bind-Value="snapshotModel.PrivatePartyValue" />
+                    <ValidationMessage For="@(() => snapshotModel.PrivatePartyValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Retail/Listing Value</label>
+                    <InputNumber TValue="decimal?" @bind-Value="snapshotModel.RetailValue" />
+                    <ValidationMessage For="@(() => snapshotModel.RetailValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Value Source</label>
+                    <InputText @bind-Value="snapshotModel.ValueSource" placeholder="Kelley Blue Book" />
+                </div>
+
+                <div class="field wide">
+                    <label>Source URL</label>
+                    <InputText @bind-Value="snapshotModel.SourceUrl" placeholder="https://..." />
+                </div>
+
+                <div class="field">
+                    <label>Source Date</label>
+                    <InputDate TValue="DateOnly?" @bind-Value="snapshotModel.SourceDate" />
+                </div>
+
+                <div class="field">
+                    <label>Mileage at Valuation</label>
+                    <InputNumber TValue="int?" @bind-Value="snapshotModel.SourceMileage" />
+                </div>
+
+                <div class="field">
+                    <label>Condition</label>
+                    <InputSelect TValue="string" @bind-Value="snapshotModel.Condition">
+                        @foreach (var condition in ConditionOptions)
+                        {
+                            <option value="@condition">@condition</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Confidence Level</label>
+                    <InputSelect TValue="string" @bind-Value="snapshotModel.ConfidenceLevel">
+                        @foreach (var confidence in ConfidenceOptions)
+                        {
+                            <option value="@confidence">@confidence</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field wide">
+                    <label>Source Notes</label>
+                    <InputTextArea @bind-Value="snapshotModel.SourceNotes" />
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="snapshotModel.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Research Snapshot</button>
+                <a class="button-link secondary" href="@($"/vehicles/{selectedVehicleId}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+
+    <section class="panel">
+        <h2>Market Comps</h2>
+        <p class="muted">Add comparable listings manually from your research sources.</p>
+
+        <EditForm Model="compEntry" OnValidSubmit="AddComp">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Source</label>
+                    <InputText @bind-Value="compEntry.Source" />
+                </div>
+
+                <div class="field wide">
+                    <label>Listing URL</label>
+                    <InputText @bind-Value="compEntry.ListingUrl" placeholder="https://..." />
+                </div>
+
+                <div class="field">
+                    <label>Listing Price</label>
+                    <InputNumber @bind-Value="compEntry.ListingPrice" />
+                </div>
+
+                <div class="field">
+                    <label>Mileage</label>
+                    <InputNumber @bind-Value="compEntry.Mileage" />
+                </div>
+
+                <div class="field">
+                    <label>Year</label>
+                    <InputNumber @bind-Value="compEntry.Year" />
+                </div>
+
+                <div class="field">
+                    <label>Make</label>
+                    <InputText @bind-Value="compEntry.Make" />
+                </div>
+
+                <div class="field">
+                    <label>Model</label>
+                    <InputText @bind-Value="compEntry.Model" />
+                </div>
+
+                <div class="field">
+                    <label>Trim</label>
+                    <InputText @bind-Value="compEntry.Trim" />
+                </div>
+
+                <div class="field">
+                    <label>Distance/Location</label>
+                    <InputText @bind-Value="compEntry.DistanceLocation" placeholder="12 mi · Phoenix, AZ" />
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="compEntry.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Add Comp</button>
+            </div>
+        </EditForm>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Source</th>
+                    <th>Price</th>
+                    <th>Mileage</th>
+                    <th>Vehicle</th>
+                    <th>Location</th>
+                    <th>Link</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (marketComps.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7">No comps added yet.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var comp in marketComps)
+                    {
+                        <tr>
+                            <td>@comp.Source</td>
+                            <td>@comp.ListingPrice.ToString("C")</td>
+                            <td>@comp.Mileage.ToString("N0")</td>
+                            <td>@($"{comp.Year} {comp.Make} {comp.Model} {comp.Trim}".Trim())</td>
+                            <td>@comp.DistanceLocation</td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(comp.ListingUrl))
+                                {
+                                    <a href="@comp.ListingUrl" target="_blank" rel="noopener noreferrer">Open</a>
+                                }
+                            </td>
+                            <td><a href="#" @onclick="() => RemoveComp(comp)">Remove</a></td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel">
+        <h2>Comp Summary</h2>
+        <div class="valuation-summary-grid">
+            <div class="metric-card"><span>Number of Comps</span><strong>@compSummary.Count</strong></div>
+            <div class="metric-card"><span>Average Listing Price</span><strong>@Fmt(compSummary.AverageListingPrice)</strong></div>
+            <div class="metric-card"><span>Median Listing Price</span><strong>@Fmt(compSummary.MedianListingPrice)</strong></div>
+            <div class="metric-card"><span>Lowest Listing Price</span><strong>@Fmt(compSummary.LowestListingPrice)</strong></div>
+            <div class="metric-card"><span>Highest Listing Price</span><strong>@Fmt(compSummary.HighestListingPrice)</strong></div>
+        </div>
+
+        <h3>Suggested Market Value Range</h3>
+        <div class="valuation-summary-grid">
+            <div class="metric-card"><span>Conservative Market Value</span><strong>@Fmt(compSummary.ConservativeMarketValue)</strong></div>
+            <div class="metric-card highlight"><span>Estimated Market Value</span><strong>@Fmt(compSummary.EstimatedMarketValue)</strong></div>
+            <div class="metric-card"><span>Optimistic Market Value</span><strong>@Fmt(compSummary.OptimisticMarketValue)</strong></div>
+        </div>
+    </section>
+}
+
+@code {
+    [SupplyParameterFromQuery]
+    public int? VehicleId { get; set; }
+
+    private static readonly string[] ConditionOptions = ["", "Excellent", "Very Good", "Good", "Fair", "Poor"];
+    private static readonly string[] ConfidenceOptions = ["", "Low", "Medium", "High"];
+
+    private readonly List<VehicleSelectionOption> vehicleOptions = new();
+    private readonly List<VehicleMarketComp> marketComps = new();
+    private readonly VehicleMarketComp compEntry = new();
+
+    private VehicleValueSnapshot snapshotModel = new();
+    private Vehicle? selectedVehicle;
+    private VehicleValuationQualityResult? valuationQuality;
+    private List<ResearchLink> researchLinks = [];
+    private ValuationCompSummary compSummary = new();
+    private int selectedVehicleId;
+    private bool loading = true;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadResearchDataAsync(VehicleId);
+    }
+
+    private async Task LoadResearchDataAsync(int? requestedVehicleId)
+    {
+        loading = true;
+        errorMessage = null;
+
+        var data = await ResearchService.GetResearchDataAsync(requestedVehicleId);
+
+        vehicleOptions.Clear();
+        vehicleOptions.AddRange(data.Vehicles);
+
+        selectedVehicle = data.SelectedVehicle;
+        selectedVehicleId = selectedVehicle?.Id ?? 0;
+
+        if (selectedVehicle is not null)
+        {
+            snapshotModel = BuildDefaultSnapshot(selectedVehicle);
+            compEntry.Year = selectedVehicle.Year;
+            compEntry.Make = selectedVehicle.Make;
+            compEntry.Model = selectedVehicle.Model;
+            researchLinks = ValuationResearchService.BuildResearchLinks(selectedVehicle);
+            valuationQuality = await ValuationQualityService.GetVehicleValuationQualityAsync(selectedVehicle.Id);
+        }
+        else
+        {
+            snapshotModel = new VehicleValueSnapshot();
+            researchLinks = [];
+            valuationQuality = null;
+        }
+
+        marketComps.Clear();
+        compSummary = new ValuationCompSummary();
+        loading = false;
+    }
+
+    private async Task OnVehicleChanged()
+    {
+        await LoadResearchDataAsync(selectedVehicleId);
+        Nav.NavigateTo($"/valuation-research?vehicleId={selectedVehicleId}", false);
+    }
+
+    private void AddComp()
+    {
+        var clone = new VehicleMarketComp
+        {
+            Source = compEntry.Source?.Trim() ?? string.Empty,
+            ListingUrl = compEntry.ListingUrl?.Trim() ?? string.Empty,
+            ListingPrice = compEntry.ListingPrice,
+            Mileage = compEntry.Mileage,
+            Year = compEntry.Year,
+            Make = compEntry.Make?.Trim() ?? string.Empty,
+            Model = compEntry.Model?.Trim() ?? string.Empty,
+            Trim = compEntry.Trim?.Trim() ?? string.Empty,
+            DistanceLocation = compEntry.DistanceLocation?.Trim() ?? string.Empty,
+            Notes = compEntry.Notes?.Trim() ?? string.Empty
+        };
+
+        marketComps.Add(clone);
+
+        compEntry.Source = string.Empty;
+        compEntry.ListingUrl = string.Empty;
+        compEntry.ListingPrice = 0;
+        compEntry.Mileage = 0;
+        compEntry.Trim = string.Empty;
+        compEntry.DistanceLocation = string.Empty;
+        compEntry.Notes = string.Empty;
+
+        RecalculateCompSummary();
+    }
+
+    private void RemoveComp(VehicleMarketComp comp)
+    {
+        marketComps.Remove(comp);
+        RecalculateCompSummary();
+    }
+
+    private void RecalculateCompSummary()
+    {
+        compSummary = ValuationResearchService.BuildCompSummary(marketComps);
+    }
+
+    private async Task SaveSnapshotAsync()
+    {
+        if (selectedVehicle is null)
+        {
+            errorMessage = "Please select a vehicle before saving.";
+            return;
+        }
+
+        snapshotModel.VehicleId = selectedVehicle.Id;
+        snapshotModel.Source = string.IsNullOrWhiteSpace(snapshotModel.ValueSource)
+            ? "Manual Research"
+            : snapshotModel.ValueSource.Trim();
+
+        try
+        {
+            var snapshotId = await ResearchService.CreateSnapshotFromResearchAsync(snapshotModel, marketComps);
+            Nav.NavigateTo($"/values/{snapshotId}/edit");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unable to save snapshot: {ex.Message}";
+        }
+    }
+
+    private static VehicleValueSnapshot BuildDefaultSnapshot(Vehicle vehicle)
+    {
+        return new VehicleValueSnapshot
+        {
+            VehicleId = vehicle.Id,
+            SnapshotDate = DateOnly.FromDateTime(DateTime.Today),
+            SourceDate = DateOnly.FromDateTime(DateTime.Today),
+            Mileage = vehicle.CurrentMileage,
+            SourceMileage = vehicle.CurrentMileage,
+            ValueSource = "Manual Research",
+            Condition = "Good",
+            ConfidenceLevel = "Medium",
+            Source = "Manual Research"
+        };
+    }
+
+    private static string Fmt(decimal value)
+    {
+        return value <= 0m ? "-" : value.ToString("C");
+    }
+
+    private static string GetValuationStatusClass(ValuationQualityLevel level)
+    {
+        return level switch
+        {
+            ValuationQualityLevel.Good => "quality-good",
+            ValuationQualityLevel.Warning => "quality-warning",
+            ValuationQualityLevel.Critical => "quality-critical",
+            _ => "quality-warning"
+        };
+    }
+}

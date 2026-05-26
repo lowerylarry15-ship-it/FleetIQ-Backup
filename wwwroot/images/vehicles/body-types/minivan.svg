@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="Minivan thumbnail">
+  <rect width="320" height="180" rx="24" fill="#f5f3ff"/>
+  <circle cx="84" cy="132" r="22" fill="#312e81"/>
+  <circle cx="232" cy="132" r="22" fill="#312e81"/>
+  <path d="M44 121c8-17 23-29 43-33l40-7h90c16 0 29 6 39 17l19 22c7 8 11 18 11 29v4H35v-13c0-8 3-16 9-19z" fill="#6d28d9"/>
+  <path d="M80 89h119c12 0 23 4 30 13l16 18H66l14-31z" fill="#a78bfa"/>
+  <rect x="74" y="102" width="181" height="16" rx="8" fill="#312e81" opacity="0.12"/>
+</svg>

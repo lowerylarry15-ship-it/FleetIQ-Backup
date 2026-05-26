@@ -1,0 +1,131 @@
+@page "/expenses/{Id:int}/edit"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Edit Expense</PageTitle>
+
+@if (model is null)
+{
+    <p>Loading expense...</p>
+}
+else
+{
+    <h1>Edit Expense</h1>
+    <p class="muted">Update category, vendor, amount, and notes.</p>
+
+    <section class="form-panel">
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <p class="validation">@errorMessage</p>
+        }
+
+        <EditForm Model="model" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Vehicle</label>
+                    <InputSelect TValue="int" @bind-Value="model.VehicleId">
+                        @foreach (var vehicle in vehicleOptions)
+                        {
+                            <option value="@vehicle.Id">@vehicle.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Date</label>
+                    <InputDate TValue="DateTime" @bind-Value="model.Date" />
+                </div>
+
+                <div class="field">
+                    <label>Category</label>
+                    <InputSelect TValue="ExpenseCategory" @bind-Value="model.Category">
+                        @foreach (var category in Enum.GetValues<ExpenseCategory>())
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Vendor</label>
+                    <InputText @bind-Value="model.Vendor" />
+                </div>
+
+                <div class="field">
+                    <label>Amount</label>
+                    <InputNumber @bind-Value="model.Amount" />
+                    <ValidationMessage For="@(() => model.Amount)" class="validation" />
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="model.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Changes</button>
+                <a class="button-link secondary" href="@($"/expenses?vehicleId={model.VehicleId}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Expense? model;
+    private readonly List<VehicleOption> vehicleOptions = new();
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var vehicles = await db.Vehicles
+            .AsNoTracking()
+            .OrderBy(v => v.Make)
+            .ThenBy(v => v.Model)
+            .Select(v => new VehicleOption(v.Id, $"{v.Year} {v.Make} {v.Model} ({v.LicensePlate})"))
+            .ToListAsync();
+
+        vehicleOptions.Clear();
+        vehicleOptions.AddRange(vehicles);
+
+        model = await db.Expenses.AsNoTracking().FirstOrDefaultAsync(e => e.Id == Id);
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (model is null)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var expense = await db.Expenses.FirstOrDefaultAsync(e => e.Id == Id);
+
+        if (expense is null)
+        {
+            errorMessage = "Expense record no longer exists.";
+            return;
+        }
+
+        expense.VehicleId = model.VehicleId;
+        expense.Date = model.Date;
+        expense.Category = model.Category;
+        expense.Vendor = model.Vendor;
+        expense.Amount = model.Amount;
+        expense.Notes = model.Notes;
+
+        await db.SaveChangesAsync();
+        Nav.NavigateTo($"/expenses?vehicleId={expense.VehicleId}");
+    }
+
+    private sealed record VehicleOption(int Id, string Name);
+}

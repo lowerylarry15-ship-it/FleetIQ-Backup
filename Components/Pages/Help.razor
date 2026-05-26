@@ -1,0 +1,389 @@
+@page "/help"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+
+<PageTitle>Help / User Guide</PageTitle>
+
+<div class="help-page">
+    <h1>Help / User Guide</h1>
+    <p class="muted">FleetIQ reference guide for setup, daily operations, analysis workflows, and troubleshooting.</p>
+    <p class="muted">Last updated: includes Setup Wizard, Dashboard drill-down links, and full database backup workflow.</p>
+
+    <section class="panel help-nav">
+        <h2>Guide Sections</h2>
+        <div class="help-nav-grid">
+            <a href="/help#section-a">A. What FleetIQ Does</a>
+            <a href="/help#section-b">B. Getting Started Checklist</a>
+            <a href="/help#section-c">C. Daily Workflow</a>
+            <a href="/help#section-d">D. Weekly Workflow</a>
+            <a href="/help#section-e">E. Monthly Workflow</a>
+            <a href="/help#section-f">F. How to Add a Vehicle</a>
+            <a href="/help#section-g">G. How to Track Trips</a>
+            <a href="/help#section-h">H. How to Import Trips from CSV</a>
+            <a href="/help#section-i">I. How to Track Expenses</a>
+            <a href="/help#section-j">J. How to Track Maintenance</a>
+            <a href="/help#section-k">K. How to Track Depreciation</a>
+            <a href="/help#section-l">L. How to Track Turo Listing Settings</a>
+            <a href="/help#section-m">M. Understanding the Dashboard</a>
+            <a href="/help#section-n">N. Understanding Profit Intelligence</a>
+            <a href="/help#section-o">O. Understanding Lifecycle Advisor</a>
+            <a href="/help#section-p">P. Understanding Monthly Reports</a>
+            <a href="/help#section-q">Q. Understanding Data Quality</a>
+            <a href="/help#section-r">R. Understanding Data Management</a>
+            <a href="/help#section-s">S. Understanding App Settings</a>
+            <a href="/help#section-t">T. Example Workflow: Adding a New Car</a>
+            <a href="/help#section-u">U. Example Workflow: After a Trip Ends</a>
+            <a href="/help#section-v">V. Example Workflow: Monthly Business Review</a>
+            <a href="/help#section-w">W. Example Workflow: Keep vs Replace</a>
+            <a href="/help#section-x">X. Troubleshooting</a>
+            <a href="/help#section-y">Y. Important Notes</a>
+        </div>
+    </section>
+
+    <section id="section-a" class="panel help-section">
+        <h2>A. What FleetIQ Does</h2>
+        <p>FleetIQ helps a Turo fleet owner manage the full operating lifecycle of each vehicle and the overall business. It combines tracking, analysis, and action guidance in one place.</p>
+        <ul>
+            <li>Track vehicle setup details, financing, insurance, and compliance dates.</li>
+            <li>Track trips, payout, reimbursements, miles, and utilization.</li>
+            <li>Track operating expenses, maintenance, and snapshots of market value.</li>
+            <li>Track listing settings over time to compare pricing/discount strategy against performance.</li>
+            <li>Review dashboards, monthly reports, lifecycle recommendations, and setup/data quality readiness.</li>
+            <li>Import trips via CSV and export backups via Data Management.</li>
+        </ul>
+    </section>
+
+    <section id="section-b" class="panel help-section">
+        <h2>B. Getting Started Checklist</h2>
+        <p>Recommended first-time setup workflow:</p>
+        <ol>
+            <li>Open Setup Wizard and work through all onboarding steps.</li>
+            <li>Add first vehicle.</li>
+            <li>Add value/depreciation snapshot.</li>
+            <li>Add listing settings snapshot.</li>
+            <li>Add maintenance records.</li>
+            <li>Add trips manually or import trips CSV.</li>
+            <li>Add expenses.</li>
+            <li>Review Data Quality and clear critical issues.</li>
+            <li>Review Dashboard and use drill-down links to investigate alerts.</li>
+            <li>Review Profit Intelligence.</li>
+            <li>Review Lifecycle Advisor.</li>
+            <li>Generate Monthly Reports.</li>
+            <li>Export full database backup from Data Management.</li>
+        </ol>
+    </section>
+
+    <section id="section-c" class="panel help-section">
+        <h2>C. Daily Workflow</h2>
+        <ul>
+            <li>Open Dashboard.</li>
+            <li>Review maintenance alerts (due soon and overdue).</li>
+            <li>Add new trip income from completed trips.</li>
+            <li>Add expenses and receipts (fuel, tolls, cleaning, supplies, etc.).</li>
+            <li>Check the Vehicles Losing Money panel.</li>
+            <li>Review Recommended Next Actions and complete urgent items.</li>
+        </ul>
+    </section>
+
+    <section id="section-d" class="panel help-section">
+        <h2>D. Weekly Workflow</h2>
+        <ul>
+            <li>Open Profit Intelligence.</li>
+            <li>Review Best Days of Week and seasonality behavior.</li>
+            <li>Review Trip Length Analysis for most profitable trip patterns.</li>
+            <li>Review Listing Settings Insights for pricing/discount adjustments.</li>
+            <li>Adjust Turo pricing/settings where needed.</li>
+            <li>Check upcoming maintenance and pre-schedule service.</li>
+        </ul>
+    </section>
+
+    <section id="section-e" class="panel help-section">
+        <h2>E. Monthly Workflow</h2>
+        <ul>
+            <li>Open Monthly Reports.</li>
+            <li>Select month/year (and optional vehicle filter).</li>
+            <li>Review true profit and profit per mile.</li>
+            <li>Export CSV for records/accounting.</li>
+            <li>Print report if needed.</li>
+            <li>Review best/worst performing vehicle.</li>
+            <li>Open Lifecycle Advisor for keep/sell/replace guidance.</li>
+            <li>Export full backup from Data Management.</li>
+        </ul>
+    </section>
+
+    <section id="section-f" class="panel help-section">
+        <h2>F. How to Add a Vehicle</h2>
+        <p>Add complete vehicle setup so reporting and advisor outputs are reliable.</p>
+        <div class="help-kv">
+            <p><strong>Required baseline:</strong> Year, Make, Model.</p>
+            <p><strong>Strongly recommended:</strong> VIN, license plate, current mileage, purchase price, monthly payment, insurance.</p>
+            <p><strong>Compliance fields:</strong> Registration expiration and inspection expiration.</p>
+        </div>
+        <p>Why this matters: missing financing, insurance, mileage, and compliance dates reduce the reliability of true-profit and maintenance risk analysis.</p>
+    </section>
+
+    <section id="section-g" class="panel help-section">
+        <h2>G. How to Track Trips</h2>
+        <p>You can add trips manually from the Trips page. Each field represents:</p>
+        <ul>
+            <li>Booking date: date the trip was booked.</li>
+            <li>Trip start/end: active rental period.</li>
+            <li>Gross trip price: guest-facing total before payout split.</li>
+            <li>Turo payout: your host payout after platform split.</li>
+            <li>Reimbursements: extras paid separately (fuel, tickets, etc.).</li>
+            <li>Miles driven: total distance used for utilization and profit-per-mile.</li>
+            <li>Delivery and airport delivery: convenience options used on trip.</li>
+            <li>Notes: guest/service context for later review.</li>
+        </ul>
+    </section>
+
+    <section id="section-h" class="panel help-section">
+        <h2>H. How to Import Trips from CSV</h2>
+        <p>Use Data Management to upload CSV, preview rows, and import valid records.</p>
+        <p><strong>Expected CSV header:</strong></p>
+        <pre class="help-code">Vehicle,BookingDate,TripStartDate,TripEndDate,GrossTripPrice,TuroPayout,Reimbursements,MilesDriven,DeliveryEnabled,AirportDeliveryEnabled,GuestNotes</pre>
+        <ul>
+            <li>Vehicle can be Year Make Model, license plate, or VIN.</li>
+            <li>Dates should use YYYY-MM-DD.</li>
+            <li>Boolean values can be true/false, yes/no, y/n, or 1/0.</li>
+            <li>Always preview import before saving.</li>
+            <li>Invalid rows are shown with errors and are not imported.</li>
+            <li>You can download a ready-to-use trip template from Data Management.</li>
+        </ul>
+        <p><strong>Also available in Data Management:</strong></p>
+        <ul>
+            <li><strong>Expense import</strong> header: Vehicle,Date,Category,Vendor,Amount,Notes.</li>
+            <li><strong>Maintenance import</strong> header: Vehicle,ServiceName,Status,DueDate,CompletedDate,DueMileage,CompletedMileage,Notes.</li>
+            <li>Both imports support preview, valid/invalid rows, and Import Valid Rows.</li>
+        </ul>
+    </section>
+
+    <section id="section-i" class="panel help-section">
+        <h2>I. How to Track Expenses</h2>
+        <p>Track every recurring and variable cost so true profit remains realistic.</p>
+        <p>Common categories and examples:</p>
+        <ul>
+            <li>Insurance: monthly vehicle insurance.</li>
+            <li>Car payment: financing/lease payment allocation.</li>
+            <li>Repairs: mechanical fixes and parts.</li>
+            <li>Tires: replacements, balancing, alignment-related tire spend.</li>
+            <li>Brakes: pads/rotors/fluid service.</li>
+            <li>Cleaning: interior/exterior post-trip cleaning.</li>
+            <li>Registration: state/annual registration fees.</li>
+            <li>Tolls: reimbursed and non-reimbursed toll activity.</li>
+            <li>Parking: airport and city parking costs.</li>
+            <li>Supplies: accessories, chargers, cleaning products, key boxes.</li>
+        </ul>
+    </section>
+
+    <section id="section-j" class="panel help-section">
+        <h2>J. How to Track Maintenance</h2>
+        <ul>
+            <li>Due Soon: service threshold is approaching (mileage/date).</li>
+            <li>Overdue: service threshold has passed.</li>
+            <li>Completed: service performed and counters updated.</li>
+            <li>Mileage-based due dates: trigger from odometer progression.</li>
+            <li>Date-based due dates: trigger by calendar interval.</li>
+        </ul>
+        <p>Why maintenance matters: overdue service drives downtime risk, lowers trip quality, and can reduce profitability through emergency repair spend.</p>
+    </section>
+
+    <section id="section-k" class="panel help-section">
+        <h2>K. How to Track Depreciation</h2>
+        <ul>
+            <li>Add value snapshots regularly (monthly or quarterly minimum).</li>
+            <li>Capture trade-in and private-party estimates when available.</li>
+            <li>Depreciation directly affects true profit and keep/sell/replace decisions.</li>
+            <li>When market snapshots are unavailable, app settings can apply depreciation-per-mile fallback assumptions.</li>
+        </ul>
+    </section>
+
+    <section id="section-l" class="panel help-section">
+        <h2>L. How to Track Turo Listing Settings</h2>
+        <p>Snapshot listing settings whenever you change strategy, so historical comparisons remain possible.</p>
+        <ul>
+            <li>Daily price and weekend price.</li>
+            <li>Discounts (early bird, weekly, monthly).</li>
+            <li>Delivery and airport delivery availability.</li>
+            <li>Minimum trip length and advance notice.</li>
+            <li>Mileage limit per day.</li>
+        </ul>
+        <p>Why snapshots matter: you can connect specific listing strategies to later trip and profit outcomes.</p>
+    </section>
+
+    <section id="section-m" class="panel help-section">
+        <h2>M. Understanding the Dashboard</h2>
+        <ul>
+            <li>KPI cards: quick snapshot of fleet volume, revenue, cost, and margin behavior.</li>
+            <li>Quick actions: fastest path to common add/report pages.</li>
+            <li>Alerts: due soon, overdue, losing-money vehicles, missing-data vehicles.</li>
+            <li>Vehicles losing money: highlights urgent pricing/cost investigation targets.</li>
+            <li>Missing data: flags setup gaps that reduce analysis reliability.</li>
+            <li>Recommended next actions: rule-based priority guidance with direct links to relevant pages.</li>
+            <li>Drill-down links: KPI cards and alert sections can open related pages (Trips, Expenses, Maintenance, Data Quality, Monthly Reports, Profit Intelligence, and Vehicle details).</li>
+        </ul>
+    </section>
+
+    <section id="section-n" class="panel help-section">
+        <h2>N. Understanding Profit Intelligence</h2>
+        <ul>
+            <li>Best performing vehicles: ranked by true profit behavior.</li>
+            <li>Best days of week: identifies profitable start-day patterns.</li>
+            <li>Seasonality/months: month-level trend view.</li>
+            <li>Trip length analysis: which duration bands produce stronger returns.</li>
+            <li>Listing settings insights: rule-based optimization suggestions.</li>
+            <li>Vehicle/date filters: isolate one car or date window to investigate.</li>
+        </ul>
+    </section>
+
+    <section id="section-o" class="panel help-section">
+        <h2>O. Understanding Lifecycle Advisor</h2>
+        <p>Lifecycle Advisor recommendations are rule-based and depend on clean underlying data.</p>
+        <ul>
+            <li>Keep: profitable and operationally stable.</li>
+            <li>Keep, but service soon: profitable with near-term maintenance risk.</li>
+            <li>Review for replacement: profitability or cost profile is deteriorating.</li>
+            <li>Consider selling: market/equity and trend signals favor exit.</li>
+            <li>Consider buying similar vehicle: strong performer profile worth cloning.</li>
+        </ul>
+    </section>
+
+    <section id="section-p" class="panel help-section">
+        <h2>P. Understanding Monthly Reports</h2>
+        <ul>
+            <li>Filters: month/year and optional vehicle.</li>
+            <li>Revenue and reimbursements.</li>
+            <li>Expenses, depreciation, and fixed costs.</li>
+            <li>True profit and profit per mile.</li>
+            <li>CSV export for recordkeeping.</li>
+            <li>Print report for management review.</li>
+        </ul>
+    </section>
+
+    <section id="section-q" class="panel help-section">
+        <h2>Q. Understanding Data Quality</h2>
+        <ul>
+            <li>Good: setup is complete enough for reliable analysis.</li>
+            <li>Warning: missing data that may reduce confidence.</li>
+            <li>Critical: issues likely to materially impact recommendation quality.</li>
+        </ul>
+        <p>Fix critical financing/compliance fields first, then fill warning-level gaps such as missing snapshots and sparse trip/expense history.</p>
+    </section>
+
+    <section id="section-r" class="panel help-section">
+        <h2>R. Understanding Data Management</h2>
+        <ul>
+            <li>Export backups by data type (vehicles, trips, expenses, maintenance, snapshots).</li>
+            <li>Export all for a one-click full backup set.</li>
+            <li>Import trips via CSV with preview/validation.</li>
+            <li>Import expenses via CSV with preview/validation.</li>
+            <li>Import maintenance records via CSV with preview/validation.</li>
+            <li>Download CSV templates for trip, expense, and maintenance imports.</li>
+            <li>Export full database backup file from the backup section.</li>
+            <li>Restore planning guidance is included, with safety warnings before any restore workflow.</li>
+        </ul>
+        <p><strong>Warning:</strong> backup export is safe and non-destructive. Always validate restore plans before applying database restore actions.</p>
+    </section>
+
+    <section id="section-s" class="panel help-section">
+        <h2>S. Understanding App Settings</h2>
+        <p>App Settings define default assumptions used in reporting and advisor calculations.</p>
+        <ul>
+            <li>Depreciation per mile fallback.</li>
+            <li>Maintenance due soon mileage and day thresholds.</li>
+            <li>Repair reserve per mile.</li>
+            <li>Cleaning cost per trip.</li>
+            <li>Preferred currency symbol.</li>
+            <li>Insurance/payment allocation methods.</li>
+        </ul>
+    </section>
+
+    <section id="section-t" class="panel help-section">
+        <h2>T. Example Workflow: Adding a New Car to the Fleet</h2>
+        <ol>
+            <li>Add the vehicle record with year/make/model and full finance/insurance fields.</li>
+            <li>Add VIN, plate, and current mileage immediately.</li>
+            <li>Add registration and inspection expirations.</li>
+            <li>Add first value snapshot (trade-in/private-party estimate).</li>
+            <li>Add first listing settings snapshot.</li>
+            <li>Add initial maintenance records (oil change, brakes, tires, inspections).</li>
+            <li>Run Data Quality and clear critical issues.</li>
+            <li>Start recording trips and expenses as activity begins.</li>
+        </ol>
+    </section>
+
+    <section id="section-u" class="panel help-section">
+        <h2>U. Example Workflow: After a Turo Trip Ends</h2>
+        <ol>
+            <li>Add trip details (booking/start/end, payout, reimbursements, miles, delivery flags).</li>
+            <li>Record cleaning expense and any reimbursements not auto-captured.</li>
+            <li>Record toll/parking/supplies/repair costs tied to that trip.</li>
+            <li>Update maintenance if mileage moved a service interval close to due.</li>
+            <li>Review Dashboard for margin impact and next actions.</li>
+        </ol>
+    </section>
+
+    <section id="section-v" class="panel help-section">
+        <h2>V. Example Workflow: Monthly Business Review</h2>
+        <ol>
+            <li>Open Monthly Reports and run the previous month.</li>
+            <li>Check true profit and profit per mile fleet-wide.</li>
+            <li>Identify best and worst vehicles and compare cost drivers.</li>
+            <li>Open Profit Intelligence and review trip length/day patterns.</li>
+            <li>Adjust listing strategy for underperformers.</li>
+            <li>Open Lifecycle Advisor for keep/sell/replace actions.</li>
+            <li>Export CSV reports and full backup set.</li>
+        </ol>
+    </section>
+
+    <section id="section-w" class="panel help-section">
+        <h2>W. Example Workflow: Deciding Whether to Keep or Replace a Car</h2>
+        <ol>
+            <li>Open Lifecycle Advisor and locate the target vehicle.</li>
+            <li>Review true profit trend and profit per mile.</li>
+            <li>Review estimated depreciation and maintenance risk.</li>
+            <li>Compare against similar vehicles with stronger returns.</li>
+            <li>If low margin plus high maintenance risk persists, mark for replacement planning.</li>
+            <li>If margin remains strong and maintenance risk is controlled, keep and optimize pricing.</li>
+        </ol>
+    </section>
+
+    <section id="section-x" class="panel help-section">
+        <h2>X. Troubleshooting</h2>
+        <h3>App will not open</h3>
+        <p>Confirm the app is running. Start from the FleetIQ project folder with dotnet run, or use C:/Program Files/dotnet/dotnet.exe run if dotnet is not on PATH.</p>
+
+        <h3>Wrong localhost port</h3>
+        <p>Use the exact URL shown in terminal after startup. Look for Now listening on.</p>
+
+        <h3>CSV import failed</h3>
+        <p>Check header names, date format, boolean values, and negative numeric values. Build preview to see row-level errors.</p>
+
+        <h3>Vehicle not matching during import</h3>
+        <p>Ensure CSV Vehicle value matches either Year Make Model, license plate, or VIN in FleetIQ.</p>
+
+        <h3>Numbers look wrong</h3>
+        <p>Review App Settings assumptions (depreciation fallback, reserves, cleaning, allocation methods), then verify trip/expense completeness.</p>
+
+        <h3>Missing data warnings</h3>
+        <p>Open Data Quality and complete missing setup fields/snapshots first.</p>
+
+        <h3>Help section links are not jumping to a topic</h3>
+        <p>Use the Guide Sections links in Help. Each topic uses /help#section-letter format and should jump directly to that section.</p>
+
+        <h3>Build/app still running and locking executable</h3>
+        <p>If build fails with file lock, stop the running app process and build again.</p>
+
+        <h3>How to stop app</h3>
+        <p>Press Ctrl + C in the terminal running the app.</p>
+    </section>
+
+    <section id="section-y" class="panel help-section">
+        <h2>Y. Important Notes</h2>
+        <ul>
+            <li>FleetIQ is a business tracking and decision-support tool.</li>
+            <li>Recommendations are estimates based on available data and configured assumptions.</li>
+            <li>Always verify important decisions against your accounting, maintenance records, and real market pricing.</li>
+            <li>Export data regularly for backup and reporting continuity.</li>
+        </ul>
+    </section>
+</div>

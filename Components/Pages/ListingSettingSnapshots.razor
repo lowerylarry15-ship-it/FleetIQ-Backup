@@ -1,0 +1,116 @@
+@page "/listing-settings"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IJSRuntime JS
+
+<PageTitle>Listing Setting Snapshots</PageTitle>
+
+<h1>Turo Listing Setting Snapshots</h1>
+<p class="muted">Track pricing, discounts, and availability snapshots by vehicle.</p>
+
+<p>
+    <a class="button-link" href="@AddHref">Add Listing Snapshot</a>
+</p>
+
+<section class="panel">
+    <table>
+        <thead>
+            <tr>
+                <th>Snapshot Date</th>
+                <th>Vehicle</th>
+                <th>Daily</th>
+                <th>Weekend</th>
+                <th>Availability</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (snapshots.Count == 0)
+            {
+                <tr>
+                    <td colspan="6">No listing snapshots found.</td>
+                </tr>
+            }
+            else
+            {
+                @foreach (var snapshot in snapshots)
+                {
+                    <tr>
+                        <td>@snapshot.SnapshotDate.ToShortDateString()</td>
+                        <td>@VehicleName(snapshot)</td>
+                        <td>@snapshot.DailyPrice.ToString("C")</td>
+                        <td>@snapshot.WeekendPrice.ToString("C")</td>
+                        <td>@snapshot.AvailabilityStatus</td>
+                        <td>
+                            <a href="@($"/listing-settings/{snapshot.Id}/edit")">Edit</a>
+                            |
+                            <a href="@($"/vehicles/{snapshot.VehicleId}")">Details</a>
+                            |
+                            <a href="#" @onclick="async (e) => await DeleteSnapshotAsync(snapshot.Id)">Delete</a>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</section>
+
+@code {
+    [SupplyParameterFromQuery]
+    public int? VehicleId { get; set; }
+
+    private readonly List<ListingSettingSnapshot> snapshots = new();
+
+    private string AddHref => VehicleId.HasValue ? $"/listing-settings/add?vehicleId={VehicleId.Value}" : "/listing-settings/add";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadSnapshotsAsync();
+    }
+
+    private async Task LoadSnapshotsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        IQueryable<ListingSettingSnapshot> query = db.ListingSettingSnapshots.Include(v => v.Vehicle).AsNoTracking();
+
+        if (VehicleId.HasValue)
+        {
+            query = query.Where(v => v.VehicleId == VehicleId.Value);
+        }
+
+        snapshots.Clear();
+        snapshots.AddRange(await query.OrderByDescending(v => v.SnapshotDate).ToListAsync());
+    }
+
+    private string VehicleName(ListingSettingSnapshot snapshot)
+    {
+        if (snapshot.Vehicle is null)
+        {
+            return $"Vehicle #{snapshot.VehicleId}";
+        }
+
+        return $"{snapshot.Vehicle.Year} {snapshot.Vehicle.Make} {snapshot.Vehicle.Model}";
+    }
+
+    private async Task DeleteSnapshotAsync(int id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Delete this listing snapshot?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var snapshot = await db.ListingSettingSnapshots.FirstOrDefaultAsync(v => v.Id == id);
+
+        if (snapshot is null)
+        {
+            return;
+        }
+
+        db.ListingSettingSnapshots.Remove(snapshot);
+        await db.SaveChangesAsync();
+
+        await LoadSnapshotsAsync();
+    }
+}

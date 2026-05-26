@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="Hatchback thumbnail">
+  <rect width="320" height="180" rx="24" fill="#ecfeff"/>
+  <circle cx="92" cy="132" r="21" fill="#164e63"/>
+  <circle cx="228" cy="132" r="21" fill="#164e63"/>
+  <path d="M48 121c7-18 21-31 41-35l42-8h72c17 0 31 7 41 19l15 18c7 9 11 20 11 31v2H38v-10c0-9 4-17 10-22z" fill="#0891b2"/>
+  <path d="M98 88h84c14 0 26 5 34 15l14 18H78l20-33z" fill="#67e8f9"/>
+  <rect x="72" y="103" width="180" height="16" rx="8" fill="#164e63" opacity="0.12"/>
+</svg>

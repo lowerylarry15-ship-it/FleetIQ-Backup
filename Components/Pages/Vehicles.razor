@@ -1,0 +1,83 @@
+@page "/vehicles"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject VehicleImageService VehicleImages
+
+<PageTitle>Vehicles</PageTitle>
+
+<h1>Vehicles</h1>
+<p class="muted">Fleet master list with direct links to details and edit pages.</p>
+
+<p>
+    <a class="button-link" href="/vehicles/add">Add Vehicle</a>
+</p>
+
+@if (vehicles is null)
+{
+    <p>Loading vehicles...</p>
+}
+else
+{
+    <section class="panel">
+        <table>
+            <thead>
+                <tr>
+                    <th>Photo</th>
+                    <th>Vehicle</th>
+                    <th>Plate</th>
+                    <th>Mileage</th>
+                    <th>Payment</th>
+                    <th>Insurance</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var vehicle in vehicles)
+                {
+                    <tr class="vehicle-inventory-row">
+                        <td>
+                            <img class="vehicle-thumb vehicle-thumb-small" src="@VehicleImages.GetVehicleImagePath(vehicle)" alt="@($"{vehicle.Year} {vehicle.Make} {vehicle.Model} thumbnail")" loading="lazy" />
+                        </td>
+                        <td>
+                            <a href="@($"vehicles/{vehicle.Id}")">@vehicle.Year @vehicle.Make @vehicle.Model</a>
+                            @if (!string.IsNullOrWhiteSpace(vehicle.Color) || vehicle.BodyType.HasValue)
+                            {
+                                <div class="muted vehicle-meta">
+                                    @if (!string.IsNullOrWhiteSpace(vehicle.Color))
+                                    {
+                                        <span>@vehicle.Color</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(vehicle.Color) && vehicle.BodyType.HasValue)
+                                    {
+                                        <span>·</span>
+                                    }
+                                    @if (vehicle.BodyType.HasValue)
+                                    {
+                                        <span>@vehicle.BodyType</span>
+                                    }
+                                </div>
+                            }
+                        </td>
+                        <td>@vehicle.LicensePlate</td>
+                        <td>@vehicle.CurrentMileage.ToString("N0")</td>
+                        <td>@vehicle.MonthlyPayment.ToString("C")</td>
+                        <td>@vehicle.InsuranceMonthly.ToString("C")</td>
+                        <td>@vehicle.Status</td>
+                        <td><a href="@($"/vehicles/{vehicle.Id}/edit")">Edit</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    private List<Vehicle>? vehicles;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        vehicles = await db.Vehicles.AsNoTracking().OrderBy(v => v.Make).ThenBy(v => v.Model).ToListAsync();
+    }
+}

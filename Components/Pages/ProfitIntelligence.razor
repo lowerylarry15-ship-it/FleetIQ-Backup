@@ -1,0 +1,249 @@
+@page "/profit-intelligence"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject ProfitIntelligenceService IntelligenceService
+
+<PageTitle>Profit Intelligence</PageTitle>
+
+<h1>Profit Intelligence / Turo Settings Optimizer</h1>
+<p class="muted">Rule-based analysis of trips and listing settings performance.</p>
+
+<section class="form-panel">
+    <div class="form-grid">
+        <div class="field">
+            <label>Vehicle</label>
+            <InputSelect TValue="int?" @bind-Value="selectedVehicleId">
+                <option value="">All Vehicles</option>
+                @foreach (var vehicle in vehicles)
+                {
+                    <option value="@vehicle.Id">@vehicle.Name</option>
+                }
+            </InputSelect>
+        </div>
+
+        <div class="field">
+            <label>Start Date</label>
+            <InputDate TValue="DateTime?" @bind-Value="startDate" />
+        </div>
+
+        <div class="field">
+            <label>End Date</label>
+            <InputDate TValue="DateTime?" @bind-Value="endDate" />
+        </div>
+    </div>
+
+    <div class="form-actions">
+        <button type="button" class="button-link" @onclick="ApplyFiltersAsync">Apply Filters</button>
+        <button type="button" class="button-link secondary" @onclick="ClearFiltersAsync">Clear Filters</button>
+    </div>
+</section>
+
+@if (report is null)
+{
+    <p>Loading intelligence report...</p>
+}
+else
+{
+    <section class="panel">
+        <h2>A. Best Performing Vehicles</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th>
+                    <th>Total Payout</th>
+                    <th>Total Expenses</th>
+                    <th>True Profit</th>
+                    <th>Profit / Trip</th>
+                    <th>Profit / Mile</th>
+                    <th>Utilization Estimate</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (report.BestPerformingVehicles.Count == 0)
+                {
+                    <tr><td colspan="7">No vehicle performance data yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var row in report.BestPerformingVehicles)
+                    {
+                        <tr>
+                            <td><a href="@($"/vehicles/{row.VehicleId}")">@row.VehicleName</a></td>
+                            <td>@Fmt(row.TotalPayout)</td>
+                            <td>@Fmt(row.TotalExpenses)</td>
+                            <td class="strong">@Fmt(row.TrueProfit)</td>
+                            <td>@Fmt(row.ProfitPerTrip)</td>
+                            <td>@Fmt(row.ProfitPerMile)</td>
+                            <td>@row.UtilizationEstimate.ToString("P0")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel">
+        <h2>B. Best Days of Week</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Start Day</th>
+                    <th>Average Payout</th>
+                    <th>Average True Profit</th>
+                    <th>Number of Trips</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (report.BestDaysOfWeek.Count == 0)
+                {
+                    <tr><td colspan="4">No trip data yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var row in report.BestDaysOfWeek)
+                    {
+                        <tr>
+                            <td>@row.DayOfWeek</td>
+                            <td>@Fmt(row.AveragePayout)</td>
+                            <td>@Fmt(row.AverageTrueProfit)</td>
+                            <td>@row.TripCount</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel">
+        <h2>C. Best Months / Seasonality</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Month</th>
+                    <th>Total Payout</th>
+                    <th>Average True Profit</th>
+                    <th>Number of Trips</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (report.BestMonths.Count == 0)
+                {
+                    <tr><td colspan="4">No month-level trip data yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var row in report.BestMonths)
+                    {
+                        <tr>
+                            <td>@row.Month</td>
+                            <td>@Fmt(row.TotalPayout)</td>
+                            <td>@Fmt(row.AverageTrueProfit)</td>
+                            <td>@row.TripCount</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel">
+        <h2>D. Trip Length Analysis</h2>
+        <p class="muted">Most profitable length: <strong>@report.MostProfitableTripLength</strong></p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Trip Length</th>
+                    <th>Average Payout</th>
+                    <th>Average True Profit</th>
+                    <th>Average Profit / Mile</th>
+                    <th>Number of Trips</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (report.TripLengthAnalysis.Count == 0)
+                {
+                    <tr><td colspan="5">No trip-length data yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var row in report.TripLengthAnalysis)
+                    {
+                        <tr>
+                            <td>@row.TripLengthGroup</td>
+                            <td>@Fmt(row.AveragePayout)</td>
+                            <td>@Fmt(row.AverageTrueProfit)</td>
+                            <td>@Fmt(row.AverageProfitPerMile)</td>
+                            <td>@row.TripCount</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel">
+        <h2>E. Listing Settings Insights</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th>
+                    <th>Recommendation</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (report.ListingSettingInsights.Count == 0)
+                {
+                    <tr><td colspan="2">No listing insights available yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var insight in report.ListingSettingInsights)
+                    {
+                        <tr>
+                            <td>@insight.VehicleName</td>
+                            <td>@insight.Insight</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    private ProfitIntelligenceReport? report;
+    private List<VehicleFilterOption> vehicles = new();
+    private int? selectedVehicleId;
+    private DateTime? startDate;
+    private DateTime? endDate;
+
+    protected override async Task OnInitializedAsync()
+    {
+        vehicles = await IntelligenceService.GetVehicleFilterOptionsAsync();
+        await LoadReportAsync();
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        await LoadReportAsync();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        selectedVehicleId = null;
+        startDate = null;
+        endDate = null;
+        await LoadReportAsync();
+    }
+
+    private async Task LoadReportAsync()
+    {
+        report = await IntelligenceService.GetReportAsync(selectedVehicleId, startDate, endDate);
+    }
+
+    private string Fmt(decimal value)
+    {
+        var symbol = report?.PreferredCurrencySymbol ?? "$";
+        var sign = value < 0 ? "-" : string.Empty;
+        return $"{sign}{symbol}{Math.Abs(value):N2}";
+    }
+}

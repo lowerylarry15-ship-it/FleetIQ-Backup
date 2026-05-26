@@ -1,0 +1,148 @@
+@page "/maintenance-records/{Id:int}/edit"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Edit Maintenance Record</PageTitle>
+
+@if (model is null)
+{
+    <p>Loading maintenance record...</p>
+}
+else
+{
+    <h1>Edit Maintenance Record</h1>
+    <p class="muted">Update service intervals and due thresholds.</p>
+
+    <section class="form-panel">
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <p class="validation">@errorMessage</p>
+        }
+
+        <EditForm Model="model" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Vehicle</label>
+                    <InputSelect TValue="int" @bind-Value="model.VehicleId">
+                        @foreach (var vehicle in vehicleOptions)
+                        {
+                            <option value="@vehicle.Id">@vehicle.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Service Name</label>
+                    <InputText @bind-Value="model.ServiceName" />
+                    <ValidationMessage For="@(() => model.ServiceName)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Last Completed Date</label>
+                    <InputDate TValue="DateOnly?" @bind-Value="model.LastCompletedDate" />
+                </div>
+
+                <div class="field">
+                    <label>Last Completed Mileage</label>
+                    <InputNumber TValue="int?" @bind-Value="model.LastCompletedMileage" />
+                    <ValidationMessage For="@(() => model.LastCompletedMileage)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Due Every Miles</label>
+                    <InputNumber TValue="int?" @bind-Value="model.DueEveryMiles" />
+                    <ValidationMessage For="@(() => model.DueEveryMiles)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Due Every Months</label>
+                    <InputNumber TValue="int?" @bind-Value="model.DueEveryMonths" />
+                    <ValidationMessage For="@(() => model.DueEveryMonths)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Next Due Mileage</label>
+                    <InputNumber TValue="int?" @bind-Value="model.NextDueMileage" />
+                    <ValidationMessage For="@(() => model.NextDueMileage)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Next Due Date</label>
+                    <InputDate TValue="DateOnly?" @bind-Value="model.NextDueDate" />
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="model.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Changes</button>
+                <a class="button-link secondary" href="@($"/maintenance-records?vehicleId={model.VehicleId}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private MaintenanceRecord? model;
+    private readonly List<VehicleOption> vehicleOptions = new();
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var vehicles = await db.Vehicles
+            .AsNoTracking()
+            .OrderBy(v => v.Make)
+            .ThenBy(v => v.Model)
+            .Select(v => new VehicleOption(v.Id, $"{v.Year} {v.Make} {v.Model} ({v.LicensePlate})"))
+            .ToListAsync();
+
+        vehicleOptions.Clear();
+        vehicleOptions.AddRange(vehicles);
+
+        model = await db.MaintenanceRecords.AsNoTracking().FirstOrDefaultAsync(m => m.Id == Id);
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (model is null)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var record = await db.MaintenanceRecords.FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (record is null)
+        {
+            errorMessage = "Maintenance record no longer exists.";
+            return;
+        }
+
+        record.VehicleId = model.VehicleId;
+        record.ServiceName = model.ServiceName;
+        record.LastCompletedDate = model.LastCompletedDate;
+        record.LastCompletedMileage = model.LastCompletedMileage;
+        record.DueEveryMiles = model.DueEveryMiles;
+        record.DueEveryMonths = model.DueEveryMonths;
+        record.NextDueMileage = model.NextDueMileage;
+        record.NextDueDate = model.NextDueDate;
+        record.Notes = model.Notes;
+
+        await db.SaveChangesAsync();
+        Nav.NavigateTo($"/maintenance-records?vehicleId={record.VehicleId}");
+    }
+
+    private sealed record VehicleOption(int Id, string Name);
+}

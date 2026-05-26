@@ -1,0 +1,368 @@
+@page "/maintenance-records"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AppSettingsService AppSettingsService
+@inject IJSRuntime JS
+
+<PageTitle>Maintenance Records</PageTitle>
+
+<h1>Maintenance Records</h1>
+<p class="muted">Track service intervals and next due thresholds.</p>
+
+<p>
+    <a class="button-link" href="@AddHref">Add Maintenance Record</a>
+</p>
+
+<section class="metric-grid">
+    <div class="metric-card"><span>Total Maintenance Records</span><strong>@VisibleRows.Count</strong></div>
+    <div class="metric-card warning"><span>Due Soon</span><strong>@VisibleRows.Count(r => r.Status == MaintenanceStatus.DueSoon)</strong></div>
+    <div class="metric-card warning"><span>Overdue</span><strong>@VisibleRows.Count(r => r.Status == MaintenanceStatus.Overdue)</strong></div>
+    <div class="metric-card"><span>Completed</span><strong>@VisibleRows.Count(r => r.Status == MaintenanceStatus.Completed)</strong></div>
+    <div class="metric-card"><span>In Shop</span><strong>@VisibleRows.Count(r => r.Status == MaintenanceStatus.InShop)</strong></div>
+</section>
+
+<section class="panel">
+    <div class="form-grid">
+        <div class="field">
+            <label>Vehicle</label>
+            <InputSelect TValue="int?" @bind-Value="selectedVehicleId">
+                <option value="">All Vehicles</option>
+                @foreach (var vehicle in vehicleOptions)
+                {
+                    <option value="@vehicle.Id">@vehicle.Name</option>
+                }
+            </InputSelect>
+        </div>
+
+        <div class="field">
+            <label>Status</label>
+            <InputSelect TValue="string" @bind-Value="selectedStatus">
+                <option value="All">All</option>
+                <option value="Good">Good</option>
+                <option value="DueSoon">Due Soon</option>
+                <option value="Overdue">Overdue</option>
+                <option value="Completed">Completed</option>
+                <option value="InShop">In Shop</option>
+            </InputSelect>
+        </div>
+
+        <div class="field">
+            <label>Due within next X days</label>
+            <InputNumber TValue="int" @bind-Value="dueWithinDays" />
+        </div>
+
+        <div class="field">
+            <label>Search by service name</label>
+            <InputText @bind-Value="serviceSearch" @bind-Value:event="oninput" placeholder="Oil change, inspection, tires..." />
+        </div>
+    </div>
+
+    <div class="form-actions">
+        <button type="button" class="button-link secondary" @onclick="ShowDueSoon">Show Due Soon</button>
+        <button type="button" class="button-link secondary" @onclick="ShowOverdue">Show Overdue</button>
+        @if (VehicleId.HasValue)
+        {
+            <button type="button" class="button-link secondary" @onclick="ShowThisVehicle">Show This Vehicle</button>
+        }
+        <button type="button" class="button-link secondary" @onclick="ClearFilters">Clear Filters</button>
+    </div>
+</section>
+
+<section class="panel">
+    <table>
+        <thead>
+            <tr>
+                <th>Vehicle</th>
+                <th>Service</th>
+                <th>Status</th>
+                <th>Next Due Mileage</th>
+                <th>Next Due Date</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (VisibleRows.Count == 0)
+            {
+                <tr>
+                    <td colspan="6">No maintenance records match the current filters.</td>
+                </tr>
+            }
+            else
+            {
+                @foreach (var row in VisibleRows)
+                {
+                    <tr>
+                        <td><a href="@($"/vehicles/{row.Record.VehicleId}")">@row.VehicleName</a></td>
+                        <td>@row.Record.ServiceName</td>
+                        <td><span class="quality-pill @GetStatusClass(row.Status)">@GetStatusLabel(row.Status)</span></td>
+                        <td>@(row.Record.NextDueMileage?.ToString("N0") ?? "-")</td>
+                        <td>@(row.Record.NextDueDate?.ToString("yyyy-MM-dd") ?? "-")</td>
+                        <td>
+                            <a href="@($"/maintenance-records/{row.Record.Id}/edit")">Edit</a>
+                            |
+                            <a href="@($"/vehicles/{row.Record.VehicleId}")">Details</a>
+                            |
+                            <a href="#" @onclick="async (e) => await DeleteRecordAsync(row.Record.Id)">Delete</a>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</section>
+
+@code {
+    [SupplyParameterFromQuery]
+    public int? VehicleId { get; set; }
+
+    private readonly List<MaintenanceRecordRow> allRows = new();
+    private readonly List<VehicleOption> vehicleOptions = new();
+
+    private AppSetting settings = new();
+    private int? selectedVehicleId;
+    private string selectedStatus = "All";
+    private int dueWithinDays = 30;
+    private string serviceSearch = string.Empty;
+
+    private string AddHref => VehicleId.HasValue ? $"/maintenance-records/add?vehicleId={VehicleId.Value}" : "/maintenance-records/add";
+
+    private List<MaintenanceRecordRow> VisibleRows => allRows
+        .Where(row => selectedVehicleId is null || row.Record.VehicleId == selectedVehicleId.Value)
+        .Where(row => string.Equals(selectedStatus, "All", StringComparison.OrdinalIgnoreCase) || row.Status.ToString() == selectedStatus)
+        .Where(row => MatchesSearch(row))
+        .Where(row => MatchesDueWithinDays(row))
+        .OrderBy(row => row.Record.NextDueDate ?? DateOnly.MaxValue)
+        .ThenBy(row => row.Record.NextDueMileage ?? int.MaxValue)
+        .ThenBy(row => row.Record.ServiceName)
+        .ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadRecordsAsync();
+    }
+
+    private async Task LoadRecordsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        settings = await AppSettingsService.GetSettingsAsync();
+
+        var vehicles = await db.Vehicles
+            .AsNoTracking()
+            .OrderBy(v => v.Make)
+            .ThenBy(v => v.Model)
+            .ToListAsync();
+
+        vehicleOptions.Clear();
+        vehicleOptions.AddRange(vehicles.Select(v => new VehicleOption
+        {
+            Id = v.Id,
+            Name = $"{v.Year} {v.Make} {v.Model}"
+        }));
+
+        if (selectedVehicleId is null && VehicleId.HasValue)
+        {
+            selectedVehicleId = VehicleId.Value;
+        }
+
+        IQueryable<MaintenanceRecord> query = db.MaintenanceRecords.Include(m => m.Vehicle).AsNoTracking();
+
+        allRows.Clear();
+
+        foreach (var record in await query.ToListAsync())
+        {
+            allRows.Add(new MaintenanceRecordRow
+            {
+                Record = record,
+                VehicleName = BuildVehicleName(record),
+                Status = CalculateStatus(record, settings),
+                SearchText = $"{record.ServiceName} {BuildVehicleName(record)} {record.Notes}".ToLowerInvariant()
+            });
+        }
+    }
+
+    private bool MatchesSearch(MaintenanceRecordRow row)
+    {
+        if (string.IsNullOrWhiteSpace(serviceSearch))
+        {
+            return true;
+        }
+
+        return row.SearchText.Contains(serviceSearch.Trim().ToLowerInvariant(), StringComparison.Ordinal);
+    }
+
+    private bool MatchesDueWithinDays(MaintenanceRecordRow row)
+    {
+        if (dueWithinDays <= 0)
+        {
+            return true;
+        }
+
+        var dueDate = row.Record.NextDueDate;
+        if (!dueDate.HasValue)
+        {
+            return true;
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var maxDate = today.AddDays(dueWithinDays);
+        return dueDate.Value <= maxDate;
+    }
+
+    private void ShowDueSoon() => selectedStatus = MaintenanceStatus.DueSoon.ToString();
+
+    private void ShowOverdue() => selectedStatus = MaintenanceStatus.Overdue.ToString();
+
+    private void ShowThisVehicle()
+    {
+        if (VehicleId.HasValue)
+        {
+            selectedVehicleId = VehicleId.Value;
+        }
+    }
+
+    private void ClearFilters()
+    {
+        selectedVehicleId = null;
+        selectedStatus = "All";
+        dueWithinDays = 30;
+        serviceSearch = string.Empty;
+    }
+
+    private static string BuildVehicleName(MaintenanceRecord record)
+    {
+        if (record.Vehicle is null)
+        {
+            return $"Vehicle #{record.VehicleId}";
+        }
+
+        return $"{record.Vehicle.Year} {record.Vehicle.Make} {record.Vehicle.Model}";
+    }
+
+    private static MaintenanceStatus CalculateStatus(MaintenanceRecord record, AppSetting settings)
+    {
+        var importedStatus = ParseImportedStatus(record.Notes);
+        if (importedStatus.HasValue)
+        {
+            return importedStatus.Value;
+        }
+
+        var hasDueInfo = record.NextDueDate.HasValue || record.NextDueMileage.HasValue;
+        var hasCompletedInfo = record.LastCompletedDate.HasValue || record.LastCompletedMileage.HasValue;
+
+        if (record.Vehicle is not null && record.NextDueMileage.HasValue)
+        {
+            if (record.Vehicle.CurrentMileage >= record.NextDueMileage.Value)
+            {
+                return MaintenanceStatus.Overdue;
+            }
+
+            if (record.Vehicle.CurrentMileage >= record.NextDueMileage.Value - settings.MaintenanceDueSoonMileageThreshold)
+            {
+                return MaintenanceStatus.DueSoon;
+            }
+        }
+
+        if (record.NextDueDate.HasValue)
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            if (today >= record.NextDueDate.Value)
+            {
+                return MaintenanceStatus.Overdue;
+            }
+
+            if (today >= record.NextDueDate.Value.AddDays(-settings.MaintenanceDueSoonDaysThreshold))
+            {
+                return MaintenanceStatus.DueSoon;
+            }
+        }
+
+        if (hasCompletedInfo && !hasDueInfo)
+        {
+            return MaintenanceStatus.Completed;
+        }
+
+        return MaintenanceStatus.Good;
+    }
+
+    private static MaintenanceStatus? ParseImportedStatus(string notes)
+    {
+        const string prefix = "Imported Status:";
+        if (string.IsNullOrWhiteSpace(notes) || !notes.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var statusText = notes[prefix.Length..].Trim();
+        var firstSentence = statusText.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? string.Empty;
+        var normalized = new string(firstSentence.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+
+        return normalized switch
+        {
+            "good" => MaintenanceStatus.Good,
+            "duesoon" => MaintenanceStatus.DueSoon,
+            "overdue" => MaintenanceStatus.Overdue,
+            "completed" => MaintenanceStatus.Completed,
+            "inshop" => MaintenanceStatus.InShop,
+            _ => null
+        };
+    }
+
+    private static string GetStatusLabel(MaintenanceStatus status)
+    {
+        return status switch
+        {
+            MaintenanceStatus.DueSoon => "Due Soon",
+            MaintenanceStatus.InShop => "In Shop",
+            _ => status.ToString()
+        };
+    }
+
+    private static string GetStatusClass(MaintenanceStatus status)
+    {
+        return status switch
+        {
+            MaintenanceStatus.Good => "quality-good",
+            MaintenanceStatus.Completed => "quality-good",
+            MaintenanceStatus.DueSoon => "quality-warning",
+            MaintenanceStatus.InShop => "quality-warning",
+            MaintenanceStatus.Overdue => "quality-critical",
+            _ => "quality-warning"
+        };
+    }
+
+    private sealed class VehicleOption
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class MaintenanceRecordRow
+    {
+        public MaintenanceRecord Record { get; set; } = default!;
+        public string VehicleName { get; set; } = string.Empty;
+        public MaintenanceStatus Status { get; set; }
+        public string SearchText { get; set; } = string.Empty;
+    }
+
+    private async Task DeleteRecordAsync(int id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Delete this maintenance record?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var record = await db.MaintenanceRecords.FirstOrDefaultAsync(m => m.Id == id);
+
+        if (record is null)
+        {
+            return;
+        }
+
+        db.MaintenanceRecords.Remove(record);
+        await db.SaveChangesAsync();
+
+        await LoadRecordsAsync();
+    }
+}

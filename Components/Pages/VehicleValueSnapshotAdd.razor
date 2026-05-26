@@ -1,0 +1,154 @@
+@page "/values/add"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Add Vehicle Value Snapshot</PageTitle>
+
+<h1>Add Vehicle Value Snapshot</h1>
+<p class="muted">Track trade-in and private-party value changes over time.</p>
+
+@if (vehicleOptions.Count == 0)
+{
+    <section class="form-panel">
+        <p>No vehicles found. Add a vehicle first.</p>
+        <a class="button-link" href="/vehicles/add">Add Vehicle</a>
+    </section>
+}
+else
+{
+    <section class="form-panel">
+        <EditForm Model="model" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Vehicle</label>
+                    <InputSelect TValue="int" @bind-Value="model.VehicleId">
+                        @foreach (var vehicle in vehicleOptions)
+                        {
+                            <option value="@vehicle.Id">@vehicle.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Snapshot Date</label>
+                    <InputDate TValue="DateOnly" @bind-Value="model.SnapshotDate" />
+                </div>
+
+                <div class="field">
+                    <label>Mileage</label>
+                    <InputNumber @bind-Value="model.Mileage" />
+                    <ValidationMessage For="@(() => model.Mileage)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Trade-In Value</label>
+                    <InputNumber @bind-Value="model.TradeInValue" />
+                    <ValidationMessage For="@(() => model.TradeInValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Private-Party Value</label>
+                    <InputNumber @bind-Value="model.PrivatePartyValue" />
+                    <ValidationMessage For="@(() => model.PrivatePartyValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Retail/Listing Value</label>
+                    <InputNumber TValue="decimal?" @bind-Value="model.RetailValue" />
+                    <ValidationMessage For="@(() => model.RetailValue)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Value Source</label>
+                    <InputText @bind-Value="model.ValueSource" />
+                </div>
+
+                <div class="field wide">
+                    <label>Source URL</label>
+                    <InputText @bind-Value="model.SourceUrl" placeholder="https://..." />
+                </div>
+
+                <div class="field">
+                    <label>Source Date</label>
+                    <InputDate TValue="DateOnly?" @bind-Value="model.SourceDate" />
+                </div>
+
+                <div class="field">
+                    <label>Mileage at Valuation</label>
+                    <InputNumber TValue="int?" @bind-Value="model.SourceMileage" />
+                </div>
+
+                <div class="field">
+                    <label>Condition</label>
+                    <InputText @bind-Value="model.Condition" />
+                </div>
+
+                <div class="field">
+                    <label>Confidence Level</label>
+                    <InputText @bind-Value="model.ConfidenceLevel" />
+                </div>
+
+                <div class="field wide">
+                    <label>Source Notes</label>
+                    <InputTextArea @bind-Value="model.SourceNotes" />
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="model.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Snapshot</button>
+                <a class="button-link secondary" href="@($"/vehicles/{model.VehicleId}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [SupplyParameterFromQuery]
+    public int? VehicleId { get; set; }
+
+    private readonly VehicleValueSnapshot model = new();
+    private readonly List<VehicleOption> vehicleOptions = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var vehicles = await db.Vehicles
+            .AsNoTracking()
+            .OrderBy(v => v.Make)
+            .ThenBy(v => v.Model)
+            .Select(v => new VehicleOption(v.Id, $"{v.Year} {v.Make} {v.Model} ({v.LicensePlate})"))
+            .ToListAsync();
+
+        vehicleOptions.AddRange(vehicles);
+
+        if (vehicleOptions.Count == 0)
+        {
+            return;
+        }
+
+        var requestedVehicle = VehicleId ?? 0;
+        model.VehicleId = vehicleOptions.Any(v => v.Id == requestedVehicle)
+            ? requestedVehicle
+            : vehicleOptions[0].Id;
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        model.Source = string.IsNullOrWhiteSpace(model.ValueSource) ? model.Source : model.ValueSource;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        db.VehicleValueSnapshots.Add(model);
+        await db.SaveChangesAsync();
+        Nav.NavigateTo($"/vehicles/{model.VehicleId}");
+    }
+
+    private sealed record VehicleOption(int Id, string Name);
+}

@@ -1,0 +1,123 @@
+<aside class="sidebar">
+    <div class="brand">
+        <div class="brand-mark">FIQ</div>
+        <div>
+            <strong>FleetIQ</strong>
+            <span>Turo Fleet Command</span>
+        </div>
+    </div>
+
+    <nav class="nav-links">
+        <div class="nav-group @(overviewOpen ? "open" : string.Empty)">
+            <button type="button" class="nav-group-toggle" @onclick="ToggleOverview">
+                <span class="nav-group-title">Overview</span>
+                <span class="nav-caret">@(overviewOpen ? "-" : "+")</span>
+            </button>
+            @if (overviewOpen)
+            {
+                <div class="nav-group-links">
+                    <NavLink href="" Match="NavLinkMatch.All">Dashboard</NavLink>
+                    <NavLink href="onboarding">Setup Wizard</NavLink>
+                </div>
+            }
+        </div>
+
+        <div class="nav-group @(operationsOpen ? "open" : string.Empty)">
+            <button type="button" class="nav-group-toggle" @onclick="ToggleOperations">
+                <span class="nav-group-title">Operations</span>
+                <span class="nav-caret">@(operationsOpen ? "-" : "+")</span>
+            </button>
+            @if (operationsOpen)
+            {
+                <div class="nav-group-links">
+                    <NavLink href="vehicles">Vehicles</NavLink>
+                    <NavLink href="trips">Trips / Income</NavLink>
+                    <NavLink href="expenses">Expenses</NavLink>
+                    <NavLink href="maintenance-records">Maintenance Records</NavLink>
+                    <NavLink href="values">Value Snapshots</NavLink>
+                    <NavLink href="listing-settings">Listing Snapshots</NavLink>
+                    <NavLink href="maintenance">Maintenance</NavLink>
+                </div>
+            }
+        </div>
+
+        <div class="nav-group @(addRecordsOpen ? "open" : string.Empty)">
+            <button type="button" class="nav-group-toggle" @onclick="ToggleAddRecords">
+                <span class="nav-group-title">Add Records</span>
+                <span class="nav-caret">@(addRecordsOpen ? "-" : "+")</span>
+            </button>
+            @if (addRecordsOpen)
+            {
+                <div class="nav-group-links">
+                    <NavLink href="vehicles/add">Add Vehicle</NavLink>
+                    <NavLink href="trips/add">Add Trip Income</NavLink>
+                    <NavLink href="expenses/add">Add Expense</NavLink>
+                    <NavLink href="maintenance-records/add">Add Maintenance</NavLink>
+                    <NavLink href="values/add">Add Value Snapshot</NavLink>
+                    <NavLink href="listing-settings/add">Add Listing Snapshot</NavLink>
+                </div>
+            }
+        </div>
+
+        <div class="nav-group @(insightsOpen ? "open" : string.Empty)">
+            <button type="button" class="nav-group-toggle" @onclick="ToggleInsights">
+                <span class="nav-group-title">Insights</span>
+                <span class="nav-caret">@(insightsOpen ? "-" : "+")</span>
+            </button>
+            @if (insightsOpen)
+            {
+                <div class="nav-group-links">
+                    <NavLink href="profit-advisor">Profit Advisor</NavLink>
+                    <NavLink href="profit-intelligence">Profit Intelligence</NavLink>
+                    <NavLink href="monthly-reports">Monthly Reports</NavLink>
+                    <NavLink href="lifecycle-advisor">Lifecycle Advisor</NavLink>
+                </div>
+            }
+        </div>
+
+        <div class="nav-group @(dataOpen ? "open" : string.Empty)">
+            <button type="button" class="nav-group-toggle" @onclick="ToggleData">
+                <span class="nav-group-title">Data</span>
+                <span class="nav-caret">@(dataOpen ? "-" : "+")</span>
+            </button>
+            @if (dataOpen)
+            {
+                <div class="nav-group-links">
+                    <NavLink href="data-management">Data Management</NavLink>
+                    <NavLink href="data-quality">Data Quality</NavLink>
+                    <NavLink href="valuation-research">Valuation Research</NavLink>
+                    <NavLink href="app-settings">App Settings</NavLink>
+                </div>
+            }
+        </div>
+
+        <div class="nav-group @(supportOpen ? "open" : string.Empty)">
+            <button type="button" class="nav-group-toggle" @onclick="ToggleSupport">
+                <span class="nav-group-title">Support</span>
+                <span class="nav-caret">@(supportOpen ? "-" : "+")</span>
+            </button>
+            @if (supportOpen)
+            {
+                <div class="nav-group-links">
+                    <NavLink href="help">Help / User Guide</NavLink>
+                </div>
+            }
+        </div>
+    </nav>
+</aside>
+
+@code {
+    private bool overviewOpen = true;
+    private bool operationsOpen = true;
+    private bool addRecordsOpen;
+    private bool insightsOpen = true;
+    private bool dataOpen;
+    private bool supportOpen = true;
+
+    private void ToggleOverview() => overviewOpen = !overviewOpen;
+    private void ToggleOperations() => operationsOpen = !operationsOpen;
+    private void ToggleAddRecords() => addRecordsOpen = !addRecordsOpen;
+    private void ToggleInsights() => insightsOpen = !insightsOpen;
+    private void ToggleData() => dataOpen = !dataOpen;
+    private void ToggleSupport() => supportOpen = !supportOpen;
+}

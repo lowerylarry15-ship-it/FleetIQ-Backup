@@ -1,0 +1,1006 @@
+@page "/data-management"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject DataExportService ExportService
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject TuroCsvImportService ImportService
+@inject ExpenseCsvImportService ExpenseImportService
+@inject MaintenanceCsvImportService MaintenanceImportService
+@inject DatabaseBackupService DatabaseBackupService
+@inject IJSRuntime JS
+
+<PageTitle>Data Management</PageTitle>
+
+<h1>Data Management</h1>
+<p class="muted">Export your FleetIQ data to CSV for backup and reporting.</p>
+
+<section class="panel warning-panel">
+    <h2>Full Database Backup</h2>
+    <p class="muted">CSV exports are useful for reporting. Full database backup is better for preserving the app exactly as-is.</p>
+    <p class="muted">Store backups somewhere safe. Do not edit the SQLite database manually unless you know what you are doing.</p>
+    <p><strong>Database path:</strong> @databasePath</p>
+
+    <div class="form-actions">
+        <button type="button" class="button-link" @onclick="DownloadDatabaseBackupAsync" disabled="@isBackingUp">@((isBackingUp ? "Preparing Backup..." : "Download SQLite Database Backup"))</button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(backupMessage))
+    {
+        <p class="muted">@backupMessage</p>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(backupError))
+    {
+        <p class="validation">@backupError</p>
+    }
+</section>
+
+<section class="panel">
+    <h2>Backup History</h2>
+
+    @if (backupHistory.Count > 0)
+    {
+        <section class="metric-grid">
+            <div class="metric-card">
+                <span>Most Recent Backup</span>
+                <strong>@backupHistory[0].BackupDateTime.ToString("yyyy-MM-dd HH:mm")</strong>
+            </div>
+            <div class="metric-card">
+                <span>Backups Created</span>
+                <strong>@backupHistory.Count</strong>
+            </div>
+        </section>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Date / Time</th>
+                    <th>File Name</th>
+                    <th>Type</th>
+                    <th>Size</th>
+                    <th>Notes</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var backup in backupHistory)
+                {
+                    <tr>
+                        <td>@backup.BackupDateTime.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>@backup.BackupFileName</td>
+                        <td>@backup.BackupType</td>
+                        <td>@FormatFileSize(backup.FileSizeBytes)</td>
+                        <td>@backup.Notes</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    else
+    {
+        <p class="muted">No backups have been downloaded yet.</p>
+    }
+</section>
+
+<section class="panel">
+    <h2>Restore Planning</h2>
+    <p>Restore will be added later.</p>
+    <ul>
+        <li>Restoring a database can overwrite existing data.</li>
+        <li>Always export CSV and full DB backup before restoring.</li>
+    </ul>
+</section>
+
+<section class="panel warning-panel">
+    <h2>Warning</h2>
+    <p>Always preview imports and export backups before importing data or planning restore work.</p>
+</section>
+
+<section class="panel">
+    <h2>Export Data</h2>
+    <div class="action-links">
+        <button type="button" class="button-link" @onclick="ExportVehiclesAsync">Export Vehicles</button>
+        <button type="button" class="button-link" @onclick="ExportTripsAsync">Export Trips</button>
+        <button type="button" class="button-link" @onclick="ExportExpensesAsync">Export Expenses</button>
+        <button type="button" class="button-link" @onclick="ExportMaintenanceRecordsAsync">Export Maintenance Records</button>
+        <button type="button" class="button-link" @onclick="ExportVehicleValueSnapshotsAsync">Export Vehicle Value Snapshots</button>
+        <button type="button" class="button-link" @onclick="ExportListingSettingSnapshotsAsync">Export Listing Setting Snapshots</button>
+        <button type="button" class="button-link secondary" @onclick="ExportAllAsync">Export All</button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(statusMessage))
+    {
+        <p class="muted">@statusMessage</p>
+    }
+</section>
+
+<section class="panel">
+    <h2>Import Trips CSV</h2>
+    <p class="muted">Expected format: Vehicle,BookingDate,TripStartDate,TripEndDate,GrossTripPrice,TuroPayout,Reimbursements,MilesDriven,DeliveryEnabled,AirportDeliveryEnabled,GuestNotes</p>
+    <p class="muted">Vehicle can be Year Make Model, license plate, or VIN. Boolean fields support true/false, yes/no, y/n, or 1/0. Dates should use YYYY-MM-DD format.</p>
+
+    <div class="form-actions">
+        <InputFile OnChange="OnTripCsvFileSelected" accept=".csv,text/csv" />
+        <button type="button" class="button-link secondary" @onclick="DownloadTripTemplateAsync">Download Trip CSV Template</button>
+        <button type="button" class="button-link" @onclick="PreviewTripImportAsync" disabled="@isPreviewing">@((isPreviewing ? "Building Preview..." : "Preview Import"))</button>
+    </div>
+
+    <p class="muted"><label><input type="checkbox" @bind="allowTripDuplicates" /> Allow importing possible duplicates</label></p>
+
+    @if (!string.IsNullOrWhiteSpace(tripImportMessage))
+    {
+        <p class="muted">@tripImportMessage</p>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(tripImportError))
+    {
+        <p class="validation">@tripImportError</p>
+    }
+
+    @if (tripImportPreview is not null)
+    {
+        <section class="metric-grid">
+            <div class="metric-card"><span>Valid Rows</span><strong>@tripImportPreview.ValidRows.Count</strong></div>
+                <div class="metric-card warning"><span>Possible Duplicates</span><strong>@tripImportPreview.DuplicateRows.Count</strong></div>
+            <div class="metric-card warning"><span>Invalid Rows</span><strong>@tripImportPreview.InvalidRows.Count</strong></div>
+            <div class="metric-card"><span>Total Estimated Payout</span><strong>@tripImportPreview.TotalEstimatedPayout.ToString("C")</strong></div>
+            <div class="metric-card"><span>Vehicles Matched</span><strong>@tripImportPreview.NumberOfVehiclesMatched</strong></div>
+        </section>
+
+        @if (tripImportPreview.ValidRows.Count > 0)
+        {
+            <div class="form-actions">
+                <button type="button" class="button-link" @onclick="ImportValidRowsAsync" disabled="@isImporting">@((isImporting ? "Importing..." : "Import Valid Rows"))</button>
+            </div>
+
+            <h3>Valid Rows Preview</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Booking Date</th>
+                        <th>Trip Start</th>
+                        <th>Trip End</th>
+                        <th>Turo Payout</th>
+                        <th>Miles</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in tripImportPreview.ValidRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.MatchedVehicleName</td>
+                            <td>@row.BookingDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.TripStartDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.TripEndDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.TuroPayout?.ToString("C")</td>
+                            <td>@row.MilesDriven</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (tripImportPreview.DuplicateRows.Count > 0)
+        {
+            <h3>Possible Duplicate Rows</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Trip Start</th>
+                        <th>Trip End</th>
+                        <th>Turo Payout</th>
+                        <th>Miles</th>
+                        <th>Warning</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in tripImportPreview.DuplicateRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.MatchedVehicleName</td>
+                            <td>@row.TripStartDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.TripEndDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.TuroPayout?.ToString("C")</td>
+                            <td>@row.MilesDriven</td>
+                            <td>@row.WarningMessage</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (tripImportPreview.InvalidRows.Count > 0)
+        {
+            <h3>Invalid Rows</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Error</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in tripImportPreview.InvalidRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.SourceVehicle</td>
+                            <td>@row.ErrorMessage</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</section>
+
+<section class="panel">
+    <h2>Import Expenses CSV</h2>
+    <p class="muted">Expected format: Vehicle,Date,Category,Vendor,Amount,Notes</p>
+    <p class="muted">Vehicle can be Year Make Model, license plate, or VIN. Category and Date are required. Amount must be greater than 0.</p>
+
+    <div class="form-actions">
+        <InputFile OnChange="OnExpenseCsvFileSelected" accept=".csv,text/csv" />
+        <button type="button" class="button-link secondary" @onclick="DownloadExpenseTemplateAsync">Download Expense CSV Template</button>
+        <button type="button" class="button-link" @onclick="PreviewExpenseImportAsync" disabled="@isExpensePreviewing">@((isExpensePreviewing ? "Building Preview..." : "Preview Import"))</button>
+    </div>
+
+    <p class="muted"><label><input type="checkbox" @bind="allowExpenseDuplicates" /> Allow importing possible duplicates</label></p>
+
+    @if (!string.IsNullOrWhiteSpace(expenseImportMessage))
+    {
+        <p class="muted">@expenseImportMessage</p>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(expenseImportError))
+    {
+        <p class="validation">@expenseImportError</p>
+    }
+
+    @if (expenseImportPreview is not null)
+    {
+        <section class="metric-grid">
+            <div class="metric-card"><span>Valid Rows</span><strong>@expenseImportPreview.ValidRows.Count</strong></div>
+                <div class="metric-card warning"><span>Possible Duplicates</span><strong>@expenseImportPreview.DuplicateRows.Count</strong></div>
+            <div class="metric-card warning"><span>Invalid Rows</span><strong>@expenseImportPreview.InvalidRows.Count</strong></div>
+            <div class="metric-card"><span>Total Estimated Amount</span><strong>@expenseImportPreview.TotalEstimatedAmount.ToString("C")</strong></div>
+            <div class="metric-card"><span>Vehicles Matched</span><strong>@expenseImportPreview.NumberOfVehiclesMatched</strong></div>
+        </section>
+
+        @if (expenseImportPreview.ValidRows.Count > 0)
+        {
+            <div class="form-actions">
+                <button type="button" class="button-link" @onclick="ImportValidExpenseRowsAsync" disabled="@isExpenseImporting">@((isExpenseImporting ? "Importing..." : "Import Valid Rows"))</button>
+            </div>
+
+            <h3>Valid Rows Preview</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Date</th>
+                        <th>Category</th>
+                        <th>Vendor</th>
+                        <th>Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in expenseImportPreview.ValidRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.MatchedVehicleName</td>
+                            <td>@row.Date?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.Category</td>
+                            <td>@row.Vendor</td>
+                            <td>@row.Amount?.ToString("C")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (expenseImportPreview.DuplicateRows.Count > 0)
+        {
+            <h3>Possible Duplicate Rows</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Date</th>
+                        <th>Category</th>
+                        <th>Vendor</th>
+                        <th>Amount</th>
+                        <th>Warning</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in expenseImportPreview.DuplicateRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.MatchedVehicleName</td>
+                            <td>@row.Date?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.Category</td>
+                            <td>@row.Vendor</td>
+                            <td>@row.Amount?.ToString("C")</td>
+                            <td>@row.WarningMessage</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (expenseImportPreview.InvalidRows.Count > 0)
+        {
+            <h3>Invalid Rows</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Error</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in expenseImportPreview.InvalidRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.SourceVehicle</td>
+                            <td>@row.ErrorMessage</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</section>
+
+<section class="panel">
+    <h2>Import Maintenance CSV</h2>
+    <p class="muted">Expected format: Vehicle,ServiceName,Status,DueDate,CompletedDate,DueMileage,CompletedMileage,Notes</p>
+    <p class="muted">Status must be Good, Due Soon, Overdue, Completed, or In Shop. DueMileage and CompletedMileage cannot be negative.</p>
+
+    <div class="form-actions">
+        <InputFile OnChange="OnMaintenanceCsvFileSelected" accept=".csv,text/csv" />
+        <button type="button" class="button-link secondary" @onclick="DownloadMaintenanceTemplateAsync">Download Maintenance CSV Template</button>
+        <button type="button" class="button-link" @onclick="PreviewMaintenanceImportAsync" disabled="@isMaintenancePreviewing">@((isMaintenancePreviewing ? "Building Preview..." : "Preview Import"))</button>
+    </div>
+
+    <p class="muted"><label><input type="checkbox" @bind="allowMaintenanceDuplicates" /> Allow importing possible duplicates</label></p>
+
+    @if (!string.IsNullOrWhiteSpace(maintenanceImportMessage))
+    {
+        <p class="muted">@maintenanceImportMessage</p>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(maintenanceImportError))
+    {
+        <p class="validation">@maintenanceImportError</p>
+    }
+
+    @if (maintenanceImportPreview is not null)
+    {
+        <section class="metric-grid">
+            <div class="metric-card"><span>Valid Rows</span><strong>@maintenanceImportPreview.ValidRows.Count</strong></div>
+                <div class="metric-card warning"><span>Possible Duplicates</span><strong>@maintenanceImportPreview.DuplicateRows.Count</strong></div>
+            <div class="metric-card warning"><span>Invalid Rows</span><strong>@maintenanceImportPreview.InvalidRows.Count</strong></div>
+            <div class="metric-card"><span>Vehicles Matched</span><strong>@maintenanceImportPreview.NumberOfVehiclesMatched</strong></div>
+        </section>
+
+        @if (maintenanceImportPreview.ValidRows.Count > 0)
+        {
+            <div class="form-actions">
+                <button type="button" class="button-link" @onclick="ImportValidMaintenanceRowsAsync" disabled="@isMaintenanceImporting">@((isMaintenanceImporting ? "Importing..." : "Import Valid Rows"))</button>
+            </div>
+
+            <h3>Valid Rows Preview</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Service</th>
+                        <th>Status</th>
+                        <th>Due Date</th>
+                        <th>Completed Date</th>
+                        <th>Due Mileage</th>
+                        <th>Completed Mileage</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in maintenanceImportPreview.ValidRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.MatchedVehicleName</td>
+                            <td>@row.ServiceName</td>
+                            <td>@GetMaintenanceStatusLabel(row.Status)</td>
+                            <td>@row.DueDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.CompletedDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.DueMileage</td>
+                            <td>@row.CompletedMileage</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (maintenanceImportPreview.DuplicateRows.Count > 0)
+        {
+            <h3>Possible Duplicate Rows</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Service</th>
+                        <th>Due Date</th>
+                        <th>Completed Date</th>
+                        <th>Due Mileage</th>
+                        <th>Completed Mileage</th>
+                        <th>Warning</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in maintenanceImportPreview.DuplicateRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.MatchedVehicleName</td>
+                            <td>@row.ServiceName</td>
+                            <td>@row.DueDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.CompletedDate?.ToString("yyyy-MM-dd")</td>
+                            <td>@row.DueMileage</td>
+                            <td>@row.CompletedMileage</td>
+                            <td>@row.WarningMessage</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (maintenanceImportPreview.InvalidRows.Count > 0)
+        {
+            <h3>Invalid Rows</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Row</th>
+                        <th>Vehicle</th>
+                        <th>Error</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in maintenanceImportPreview.InvalidRows)
+                    {
+                        <tr>
+                            <td>@row.RowNumber</td>
+                            <td>@row.SourceVehicle</td>
+                            <td>@row.ErrorMessage</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</section>
+
+<script>
+    window.fleetIQ = window.fleetIQ || {};
+
+    if (!window.fleetIQ.downloadCsv) {
+        window.fleetIQ.downloadCsv = (fileName, content) => {
+            const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        };
+    }
+
+    if (!window.fleetIQ.downloadBase64File) {
+        window.fleetIQ.downloadBase64File = (fileName, base64Content, mimeType) => {
+            const byteChars = atob(base64Content);
+            const byteNumbers = new Array(byteChars.length);
+            for (let i = 0; i < byteChars.length; i++) {
+                byteNumbers[i] = byteChars.charCodeAt(i);
+            }
+
+            const byteArray = new Uint8Array(byteNumbers);
+            const blob = new Blob([byteArray], { type: mimeType || "application/octet-stream" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        };
+    }
+</script>
+
+@code {
+    private string statusMessage = string.Empty;
+    private string tripImportMessage = string.Empty;
+    private string tripImportError = string.Empty;
+    private string expenseImportMessage = string.Empty;
+    private string expenseImportError = string.Empty;
+    private string maintenanceImportMessage = string.Empty;
+    private string maintenanceImportError = string.Empty;
+    private string backupMessage = string.Empty;
+    private string backupError = string.Empty;
+    private string databasePath = "Loading...";
+    private bool isPreviewing;
+    private bool isImporting;
+    private bool isBackingUp;
+    private bool isExpensePreviewing;
+    private bool isExpenseImporting;
+    private bool isMaintenancePreviewing;
+    private bool isMaintenanceImporting;
+    private bool allowTripDuplicates;
+    private bool allowExpenseDuplicates;
+    private bool allowMaintenanceDuplicates;
+    private List<BackupHistory> backupHistory = new();
+    private IBrowserFile? selectedTripCsvFile;
+    private IBrowserFile? selectedExpenseCsvFile;
+    private IBrowserFile? selectedMaintenanceCsvFile;
+    private TuroTripImportPreview? tripImportPreview;
+    private ExpenseImportPreview? expenseImportPreview;
+    private MaintenanceImportPreview? maintenanceImportPreview;
+    private const long MaxUploadBytes = 5 * 1024 * 1024;
+
+    protected override async Task OnInitializedAsync()
+    {
+        databasePath = await DatabaseBackupService.GetDatabasePathAsync();
+        await LoadBackupHistoryAsync();
+    }
+
+    private async Task ExportVehiclesAsync()
+    {
+        await ExportSingleAsync(ExportService.BuildVehiclesCsvAsync, "Vehicles exported.");
+    }
+
+    private async Task ExportTripsAsync()
+    {
+        await ExportSingleAsync(ExportService.BuildTripsCsvAsync, "Trips exported.");
+    }
+
+    private async Task ExportExpensesAsync()
+    {
+        await ExportSingleAsync(ExportService.BuildExpensesCsvAsync, "Expenses exported.");
+    }
+
+    private async Task ExportMaintenanceRecordsAsync()
+    {
+        await ExportSingleAsync(ExportService.BuildMaintenanceRecordsCsvAsync, "Maintenance records exported.");
+    }
+
+    private async Task ExportVehicleValueSnapshotsAsync()
+    {
+        await ExportSingleAsync(ExportService.BuildVehicleValueSnapshotsCsvAsync, "Vehicle value snapshots exported.");
+    }
+
+    private async Task ExportListingSettingSnapshotsAsync()
+    {
+        await ExportSingleAsync(ExportService.BuildListingSettingSnapshotsCsvAsync, "Listing setting snapshots exported.");
+    }
+
+    private async Task ExportAllAsync()
+    {
+        var files = await ExportService.BuildAllExportsAsync();
+        foreach (var file in files)
+        {
+            await JS.InvokeVoidAsync("fleetIQ.downloadCsv", file.FileName, file.Content);
+        }
+
+        statusMessage = $"Exported {files.Count} CSV files.";
+    }
+
+    private async Task ExportSingleAsync(Func<Task<DataExportFile>> exportFunc, string successMessage)
+    {
+        var file = await exportFunc();
+        await JS.InvokeVoidAsync("fleetIQ.downloadCsv", file.FileName, file.Content);
+        statusMessage = successMessage;
+    }
+
+    private void OnTripCsvFileSelected(InputFileChangeEventArgs args)
+    {
+        selectedTripCsvFile = args.File;
+        tripImportPreview = null;
+        tripImportError = string.Empty;
+        tripImportMessage = selectedTripCsvFile is null
+            ? string.Empty
+            : $"Selected file: {selectedTripCsvFile.Name}";
+    }
+
+    private async Task PreviewTripImportAsync()
+    {
+        tripImportError = string.Empty;
+        tripImportMessage = string.Empty;
+        tripImportPreview = null;
+
+        if (selectedTripCsvFile is null)
+        {
+            tripImportError = "Please select a CSV file before building a preview.";
+            return;
+        }
+
+        isPreviewing = true;
+        try
+        {
+            await using var stream = selectedTripCsvFile.OpenReadStream(MaxUploadBytes);
+            using var reader = new StreamReader(stream);
+            var csvContent = await reader.ReadToEndAsync();
+
+            tripImportPreview = await ImportService.BuildPreviewAsync(csvContent);
+            if (!string.IsNullOrWhiteSpace(tripImportPreview.FileError))
+            {
+                tripImportError = tripImportPreview.FileError;
+                tripImportPreview = null;
+                return;
+            }
+
+            tripImportMessage = $"Preview generated. {tripImportPreview.ValidRows.Count} valid row(s), {tripImportPreview.DuplicateRows.Count} possible duplicate row(s), {tripImportPreview.InvalidRows.Count} invalid row(s).";
+        }
+        catch (IOException)
+        {
+            tripImportError = "Unable to read the selected file.";
+        }
+        catch (Exception ex)
+        {
+            tripImportError = $"Unable to build import preview: {ex.Message}";
+        }
+        finally
+        {
+            isPreviewing = false;
+        }
+    }
+
+    private async Task ImportValidRowsAsync()
+    {
+        var rowsToImport = GetTripRowsToImport();
+        if (tripImportPreview is null || rowsToImport.Count == 0)
+        {
+            tripImportError = "No valid rows available to import.";
+            return;
+        }
+
+        isImporting = true;
+        tripImportError = string.Empty;
+        tripImportMessage = string.Empty;
+
+        try
+        {
+            var result = await ImportService.ImportValidRowsAsync(rowsToImport);
+            tripImportMessage = allowTripDuplicates && tripImportPreview.DuplicateRows.Count > 0
+                ? $"Import complete. Added {result.ImportedCount} trip row(s), including possible duplicates." 
+                : $"Import complete. Added {result.ImportedCount} trip row(s).";
+        }
+        catch (Exception ex)
+        {
+            tripImportError = $"Import failed: {ex.Message}";
+        }
+        finally
+        {
+            isImporting = false;
+        }
+    }
+
+    private async Task DownloadTripTemplateAsync()
+    {
+        const string header = "Vehicle,BookingDate,TripStartDate,TripEndDate,GrossTripPrice,TuroPayout,Reimbursements,MilesDriven,DeliveryEnabled,AirportDeliveryEnabled,GuestNotes";
+        const string sampleRow = "2023 Toyota Camry,2026-05-01,2026-05-03,2026-05-06,420.00,310.00,25.00,260,true,false,Sample guest trip note";
+        var content = $"{header}\n{sampleRow}\n";
+
+        await JS.InvokeVoidAsync("fleetIQ.downloadCsv", "FleetIQ_TripImport_Template.csv", content);
+        tripImportMessage = "Trip import template downloaded.";
+        tripImportError = string.Empty;
+    }
+
+    private void OnExpenseCsvFileSelected(InputFileChangeEventArgs args)
+    {
+        selectedExpenseCsvFile = args.File;
+        expenseImportPreview = null;
+        expenseImportError = string.Empty;
+        expenseImportMessage = selectedExpenseCsvFile is null
+            ? string.Empty
+            : $"Selected file: {selectedExpenseCsvFile.Name}";
+    }
+
+    private async Task PreviewExpenseImportAsync()
+    {
+        expenseImportError = string.Empty;
+        expenseImportMessage = string.Empty;
+        expenseImportPreview = null;
+
+        if (selectedExpenseCsvFile is null)
+        {
+            expenseImportError = "Please select a CSV file before building a preview.";
+            return;
+        }
+
+        isExpensePreviewing = true;
+        try
+        {
+            await using var stream = selectedExpenseCsvFile.OpenReadStream(MaxUploadBytes);
+            using var reader = new StreamReader(stream);
+            var csvContent = await reader.ReadToEndAsync();
+
+            expenseImportPreview = await ExpenseImportService.BuildPreviewAsync(csvContent);
+            if (!string.IsNullOrWhiteSpace(expenseImportPreview.FileError))
+            {
+                expenseImportError = expenseImportPreview.FileError;
+                expenseImportPreview = null;
+                return;
+            }
+
+            expenseImportMessage = $"Preview generated. {expenseImportPreview.ValidRows.Count} valid row(s), {expenseImportPreview.DuplicateRows.Count} possible duplicate row(s), {expenseImportPreview.InvalidRows.Count} invalid row(s).";
+        }
+        catch (IOException)
+        {
+            expenseImportError = "Unable to read the selected file.";
+        }
+        catch (Exception ex)
+        {
+            expenseImportError = $"Unable to build import preview: {ex.Message}";
+        }
+        finally
+        {
+            isExpensePreviewing = false;
+        }
+    }
+
+    private async Task ImportValidExpenseRowsAsync()
+    {
+        var rowsToImport = GetExpenseRowsToImport();
+        if (expenseImportPreview is null || rowsToImport.Count == 0)
+        {
+            expenseImportError = "No valid rows available to import.";
+            return;
+        }
+
+        isExpenseImporting = true;
+        expenseImportError = string.Empty;
+        expenseImportMessage = string.Empty;
+
+        try
+        {
+            var result = await ExpenseImportService.ImportValidRowsAsync(rowsToImport);
+            expenseImportMessage = allowExpenseDuplicates && expenseImportPreview.DuplicateRows.Count > 0
+                ? $"Import complete. Added {result.ImportedCount} expense row(s), including possible duplicates."
+                : $"Import complete. Added {result.ImportedCount} expense row(s).";
+        }
+        catch (Exception ex)
+        {
+            expenseImportError = $"Import failed: {ex.Message}";
+        }
+        finally
+        {
+            isExpenseImporting = false;
+        }
+    }
+
+    private async Task DownloadExpenseTemplateAsync()
+    {
+        const string header = "Vehicle,Date,Category,Vendor,Amount,Notes";
+        const string sampleRow = "2023 Toyota Camry,2026-05-10,Cleaning,Downtown Detail Shop,45.00,Post-trip interior cleaning";
+        var content = $"{header}\n{sampleRow}\n";
+
+        await JS.InvokeVoidAsync("fleetIQ.downloadCsv", "FleetIQ_ExpenseImport_Template.csv", content);
+        expenseImportMessage = "Expense import template downloaded.";
+        expenseImportError = string.Empty;
+    }
+
+    private void OnMaintenanceCsvFileSelected(InputFileChangeEventArgs args)
+    {
+        selectedMaintenanceCsvFile = args.File;
+        maintenanceImportPreview = null;
+        maintenanceImportError = string.Empty;
+        maintenanceImportMessage = selectedMaintenanceCsvFile is null
+            ? string.Empty
+            : $"Selected file: {selectedMaintenanceCsvFile.Name}";
+    }
+
+    private async Task PreviewMaintenanceImportAsync()
+    {
+        maintenanceImportError = string.Empty;
+        maintenanceImportMessage = string.Empty;
+        maintenanceImportPreview = null;
+
+        if (selectedMaintenanceCsvFile is null)
+        {
+            maintenanceImportError = "Please select a CSV file before building a preview.";
+            return;
+        }
+
+        isMaintenancePreviewing = true;
+        try
+        {
+            await using var stream = selectedMaintenanceCsvFile.OpenReadStream(MaxUploadBytes);
+            using var reader = new StreamReader(stream);
+            var csvContent = await reader.ReadToEndAsync();
+
+            maintenanceImportPreview = await MaintenanceImportService.BuildPreviewAsync(csvContent);
+            if (!string.IsNullOrWhiteSpace(maintenanceImportPreview.FileError))
+            {
+                maintenanceImportError = maintenanceImportPreview.FileError;
+                maintenanceImportPreview = null;
+                return;
+            }
+
+            maintenanceImportMessage = $"Preview generated. {maintenanceImportPreview.ValidRows.Count} valid row(s), {maintenanceImportPreview.DuplicateRows.Count} possible duplicate row(s), {maintenanceImportPreview.InvalidRows.Count} invalid row(s).";
+        }
+        catch (IOException)
+        {
+            maintenanceImportError = "Unable to read the selected file.";
+        }
+        catch (Exception ex)
+        {
+            maintenanceImportError = $"Unable to build import preview: {ex.Message}";
+        }
+        finally
+        {
+            isMaintenancePreviewing = false;
+        }
+    }
+
+    private async Task ImportValidMaintenanceRowsAsync()
+    {
+        var rowsToImport = GetMaintenanceRowsToImport();
+        if (maintenanceImportPreview is null || rowsToImport.Count == 0)
+        {
+            maintenanceImportError = "No valid rows available to import.";
+            return;
+        }
+
+        isMaintenanceImporting = true;
+        maintenanceImportError = string.Empty;
+        maintenanceImportMessage = string.Empty;
+
+        try
+        {
+            var result = await MaintenanceImportService.ImportValidRowsAsync(rowsToImport);
+            maintenanceImportMessage = allowMaintenanceDuplicates && maintenanceImportPreview.DuplicateRows.Count > 0
+                ? $"Import complete. Added {result.ImportedCount} maintenance row(s), including possible duplicates."
+                : $"Import complete. Added {result.ImportedCount} maintenance row(s).";
+        }
+        catch (Exception ex)
+        {
+            maintenanceImportError = $"Import failed: {ex.Message}";
+        }
+        finally
+        {
+            isMaintenanceImporting = false;
+        }
+    }
+
+    private async Task DownloadMaintenanceTemplateAsync()
+    {
+        const string header = "Vehicle,ServiceName,Status,DueDate,CompletedDate,DueMileage,CompletedMileage,Notes";
+        const string sampleRow = "2023 Toyota Camry,Oil Change,Due Soon,2026-06-01,2026-05-01,62000,57000,Synthetic oil interval tracking";
+        var content = $"{header}\n{sampleRow}\n";
+
+        await JS.InvokeVoidAsync("fleetIQ.downloadCsv", "FleetIQ_MaintenanceImport_Template.csv", content);
+        maintenanceImportMessage = "Maintenance import template downloaded.";
+        maintenanceImportError = string.Empty;
+    }
+
+    private static string GetMaintenanceStatusLabel(MaintenanceStatus? status)
+    {
+        return status switch
+        {
+            MaintenanceStatus.DueSoon => "Due Soon",
+            MaintenanceStatus.InShop => "In Shop",
+            null => string.Empty,
+            _ => status.ToString() ?? string.Empty
+        };
+    }
+
+    private List<TuroTripImportRow> GetTripRowsToImport()
+    {
+        if (tripImportPreview is null)
+        {
+            return [];
+        }
+
+        return allowTripDuplicates
+            ? [.. tripImportPreview.ValidRows, .. tripImportPreview.DuplicateRows]
+            : tripImportPreview.ValidRows;
+    }
+
+    private List<ExpenseImportRow> GetExpenseRowsToImport()
+    {
+        if (expenseImportPreview is null)
+        {
+            return [];
+        }
+
+        return allowExpenseDuplicates
+            ? [.. expenseImportPreview.ValidRows, .. expenseImportPreview.DuplicateRows]
+            : expenseImportPreview.ValidRows;
+    }
+
+    private List<MaintenanceImportRow> GetMaintenanceRowsToImport()
+    {
+        if (maintenanceImportPreview is null)
+        {
+            return [];
+        }
+
+        return allowMaintenanceDuplicates
+            ? [.. maintenanceImportPreview.ValidRows, .. maintenanceImportPreview.DuplicateRows]
+            : maintenanceImportPreview.ValidRows;
+    }
+
+    private async Task DownloadDatabaseBackupAsync()
+    {
+        backupMessage = string.Empty;
+        backupError = string.Empty;
+        isBackingUp = true;
+
+        try
+        {
+            var backup = await DatabaseBackupService.BuildBackupAsync();
+            await JS.InvokeVoidAsync("fleetIQ.downloadBase64File", backup.FileName, backup.Base64Content, "application/x-sqlite3");
+
+            databasePath = backup.DatabasePath;
+            backupMessage = $"Database backup downloaded: {backup.FileName}";
+            await LoadBackupHistoryAsync();
+        }
+        catch (Exception ex)
+        {
+            backupError = $"Unable to create backup: {ex.Message}";
+        }
+        finally
+        {
+            isBackingUp = false;
+        }
+    }
+
+    private async Task LoadBackupHistoryAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        backupHistory = await db.BackupHistories
+            .AsNoTracking()
+            .OrderByDescending(b => b.BackupDateTime)
+            .ThenByDescending(b => b.Id)
+            .ToListAsync();
+    }
+
+    private static string FormatFileSize(long? bytes)
+    {
+        if (!bytes.HasValue || bytes.Value <= 0)
+        {
+            return "-";
+        }
+
+        var size = bytes.Value;
+        string[] suffixes = ["B", "KB", "MB", "GB"];
+        var suffixIndex = 0;
+        decimal displaySize = size;
+
+        while (displaySize >= 1024m && suffixIndex < suffixes.Length - 1)
+        {
+            displaySize /= 1024m;
+            suffixIndex++;
+        }
+
+        return suffixIndex == 0
+            ? $"{size} {suffixes[suffixIndex]}"
+            : $"{displaySize:0.##} {suffixes[suffixIndex]}";
+    }
+}

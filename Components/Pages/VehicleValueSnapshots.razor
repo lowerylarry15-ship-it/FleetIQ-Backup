@@ -1,0 +1,120 @@
+@page "/values"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IJSRuntime JS
+
+<PageTitle>Vehicle Value Snapshots</PageTitle>
+
+<h1>Vehicle Value / Depreciation Snapshots</h1>
+<p class="muted">Track valuation history by vehicle.</p>
+
+<p>
+    <a class="button-link" href="@AddHref">Add Value Snapshot</a>
+</p>
+
+<section class="panel">
+    <table>
+        <thead>
+            <tr>
+                <th>Snapshot Date</th>
+                <th>Vehicle</th>
+                <th>Mileage</th>
+                <th>Trade-In</th>
+                <th>Private Party</th>
+                <th>Retail</th>
+                <th>Source</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (snapshots.Count == 0)
+            {
+                <tr>
+                    <td colspan="8">No value snapshots found.</td>
+                </tr>
+            }
+            else
+            {
+                @foreach (var snapshot in snapshots)
+                {
+                    <tr>
+                        <td>@snapshot.SnapshotDate</td>
+                        <td>@VehicleName(snapshot)</td>
+                        <td>@snapshot.Mileage.ToString("N0")</td>
+                        <td>@snapshot.TradeInValue.ToString("C")</td>
+                        <td>@snapshot.PrivatePartyValue.ToString("C")</td>
+                        <td>@(snapshot.RetailValue.HasValue ? snapshot.RetailValue.Value.ToString("C") : "-")</td>
+                        <td>@(string.IsNullOrWhiteSpace(snapshot.ValueSource) ? snapshot.Source : snapshot.ValueSource)</td>
+                        <td>
+                            <a href="@($"/values/{snapshot.Id}/edit")">Edit</a>
+                            |
+                            <a href="@($"/vehicles/{snapshot.VehicleId}")">Details</a>
+                            |
+                            <a href="#" @onclick="async (e) => await DeleteSnapshotAsync(snapshot.Id)">Delete</a>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</section>
+
+@code {
+    [SupplyParameterFromQuery]
+    public int? VehicleId { get; set; }
+
+    private readonly List<VehicleValueSnapshot> snapshots = new();
+
+    private string AddHref => VehicleId.HasValue ? $"/values/add?vehicleId={VehicleId.Value}" : "/values/add";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadSnapshotsAsync();
+    }
+
+    private async Task LoadSnapshotsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        IQueryable<VehicleValueSnapshot> query = db.VehicleValueSnapshots.Include(v => v.Vehicle).AsNoTracking();
+
+        if (VehicleId.HasValue)
+        {
+            query = query.Where(v => v.VehicleId == VehicleId.Value);
+        }
+
+        snapshots.Clear();
+        snapshots.AddRange(await query.OrderByDescending(v => v.SnapshotDate).ToListAsync());
+    }
+
+    private string VehicleName(VehicleValueSnapshot snapshot)
+    {
+        if (snapshot.Vehicle is null)
+        {
+            return $"Vehicle #{snapshot.VehicleId}";
+        }
+
+        return $"{snapshot.Vehicle.Year} {snapshot.Vehicle.Make} {snapshot.Vehicle.Model}";
+    }
+
+    private async Task DeleteSnapshotAsync(int id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Delete this value snapshot?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var snapshot = await db.VehicleValueSnapshots.FirstOrDefaultAsync(v => v.Id == id);
+
+        if (snapshot is null)
+        {
+            return;
+        }
+
+        db.VehicleValueSnapshots.Remove(snapshot);
+        await db.SaveChangesAsync();
+
+        await LoadSnapshotsAsync();
+    }
+}

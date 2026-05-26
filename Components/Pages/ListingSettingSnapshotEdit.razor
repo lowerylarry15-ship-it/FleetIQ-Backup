@@ -1,0 +1,197 @@
+@page "/listing-settings/{Id:int}/edit"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Edit Listing Setting Snapshot</PageTitle>
+
+@if (model is null)
+{
+    <p>Loading listing snapshot...</p>
+}
+else
+{
+    <h1>Edit Listing Setting Snapshot</h1>
+    <p class="muted">Update pricing and listing options.</p>
+
+    <section class="form-panel">
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <p class="validation">@errorMessage</p>
+        }
+
+        <EditForm Model="model" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Vehicle</label>
+                    <InputSelect TValue="int" @bind-Value="model.VehicleId">
+                        @foreach (var vehicle in vehicleOptions)
+                        {
+                            <option value="@vehicle.Id">@vehicle.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Snapshot Date</label>
+                    <InputDate TValue="DateTime" @bind-Value="model.SnapshotDate" />
+                </div>
+
+                <div class="field">
+                    <label>Daily Price</label>
+                    <InputNumber @bind-Value="model.DailyPrice" />
+                    <ValidationMessage For="@(() => model.DailyPrice)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Weekend Price</label>
+                    <InputNumber @bind-Value="model.WeekendPrice" />
+                    <ValidationMessage For="@(() => model.WeekendPrice)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Early Bird Discount %</label>
+                    <InputNumber @bind-Value="model.EarlyBirdDiscountPercent" />
+                    <ValidationMessage For="@(() => model.EarlyBirdDiscountPercent)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Weekly Discount %</label>
+                    <InputNumber @bind-Value="model.WeeklyDiscountPercent" />
+                    <ValidationMessage For="@(() => model.WeeklyDiscountPercent)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Monthly Discount %</label>
+                    <InputNumber @bind-Value="model.MonthlyDiscountPercent" />
+                    <ValidationMessage For="@(() => model.MonthlyDiscountPercent)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Minimum Trip Days</label>
+                    <InputNumber @bind-Value="model.MinimumTripDays" />
+                </div>
+
+                <div class="field">
+                    <label>Advance Notice Hours</label>
+                    <InputNumber @bind-Value="model.AdvanceNoticeHours" />
+                </div>
+
+                <div class="field">
+                    <label>Trip Buffer Hours</label>
+                    <InputNumber @bind-Value="model.TripBufferHours" />
+                </div>
+
+                <div class="field">
+                    <label>Mileage Limit Per Day</label>
+                    <InputNumber @bind-Value="model.MileageLimitPerDay" />
+                    <ValidationMessage For="@(() => model.MileageLimitPerDay)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Earnings Plan</label>
+                    <InputText @bind-Value="model.EarningsPlan" />
+                </div>
+
+                <div class="field">
+                    <label>Availability Status</label>
+                    <InputText @bind-Value="model.AvailabilityStatus" />
+                </div>
+
+                <div class="field checkbox-row">
+                    <InputCheckbox @bind-Value="model.DynamicPricingEnabled" />
+                    <label>Dynamic Pricing Enabled</label>
+                </div>
+
+                <div class="field checkbox-row">
+                    <InputCheckbox @bind-Value="model.DeliveryEnabled" />
+                    <label>Delivery Enabled</label>
+                </div>
+
+                <div class="field checkbox-row">
+                    <InputCheckbox @bind-Value="model.AirportDeliveryEnabled" />
+                    <label>Airport Delivery Enabled</label>
+                </div>
+
+                <div class="field wide">
+                    <label>Notes</label>
+                    <InputTextArea @bind-Value="model.Notes" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Changes</button>
+                <a class="button-link secondary" href="@($"/listing-settings?vehicleId={model.VehicleId}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private ListingSettingSnapshot? model;
+    private readonly List<VehicleOption> vehicleOptions = new();
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var vehicles = await db.Vehicles
+            .AsNoTracking()
+            .OrderBy(v => v.Make)
+            .ThenBy(v => v.Model)
+            .Select(v => new VehicleOption(v.Id, $"{v.Year} {v.Make} {v.Model} ({v.LicensePlate})"))
+            .ToListAsync();
+
+        vehicleOptions.Clear();
+        vehicleOptions.AddRange(vehicles);
+
+        model = await db.ListingSettingSnapshots.AsNoTracking().FirstOrDefaultAsync(v => v.Id == Id);
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (model is null)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var snapshot = await db.ListingSettingSnapshots.FirstOrDefaultAsync(v => v.Id == Id);
+
+        if (snapshot is null)
+        {
+            errorMessage = "Listing snapshot no longer exists.";
+            return;
+        }
+
+        snapshot.VehicleId = model.VehicleId;
+        snapshot.SnapshotDate = model.SnapshotDate;
+        snapshot.DailyPrice = model.DailyPrice;
+        snapshot.WeekendPrice = model.WeekendPrice;
+        snapshot.DynamicPricingEnabled = model.DynamicPricingEnabled;
+        snapshot.EarlyBirdDiscountPercent = model.EarlyBirdDiscountPercent;
+        snapshot.WeeklyDiscountPercent = model.WeeklyDiscountPercent;
+        snapshot.MonthlyDiscountPercent = model.MonthlyDiscountPercent;
+        snapshot.MinimumTripDays = model.MinimumTripDays;
+        snapshot.AdvanceNoticeHours = model.AdvanceNoticeHours;
+        snapshot.TripBufferHours = model.TripBufferHours;
+        snapshot.DeliveryEnabled = model.DeliveryEnabled;
+        snapshot.AirportDeliveryEnabled = model.AirportDeliveryEnabled;
+        snapshot.MileageLimitPerDay = model.MileageLimitPerDay;
+        snapshot.EarningsPlan = model.EarningsPlan;
+        snapshot.AvailabilityStatus = model.AvailabilityStatus;
+        snapshot.Notes = model.Notes;
+
+        await db.SaveChangesAsync();
+        Nav.NavigateTo($"/listing-settings?vehicleId={snapshot.VehicleId}");
+    }
+
+    private sealed record VehicleOption(int Id, string Name);
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="Van thumbnail">
+  <rect width="320" height="180" rx="24" fill="#f8fafc"/>
+  <circle cx="90" cy="132" r="22" fill="#334155"/>
+  <circle cx="232" cy="132" r="22" fill="#334155"/>
+  <path d="M42 123c0-9 4-17 11-22l38-24h112c15 0 28 7 36 20l13 21c7 10 11 21 11 32v5H36v-12c0-8 2-15 6-20z" fill="#475569"/>
+  <path d="M84 90h112c12 0 23 5 30 15l13 18H66l18-33z" fill="#94a3b8"/>
+  <rect x="72" y="103" width="182" height="16" rx="8" fill="#0f172a" opacity="0.12"/>
+</svg>

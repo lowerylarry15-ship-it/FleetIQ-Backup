@@ -1,0 +1,58 @@
+@page "/maintenance"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Maintenance</PageTitle>
+
+<h1>Maintenance</h1>
+<p class="muted">Mileage and date-based service reminders for each vehicle.</p>
+
+@if (records is null)
+{
+    <p>Loading maintenance records...</p>
+}
+else
+{
+    <section class="panel">
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th>
+                    <th>Service</th>
+                    <th>Last Mileage</th>
+                    <th>Next Mileage</th>
+                    <th>Next Date</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var record in records)
+                {
+                    var status = record.GetStatus(record.Vehicle?.CurrentMileage ?? 0, DateOnly.FromDateTime(DateTime.Today));
+                    <tr>
+                        <td>@record.Vehicle?.Year @record.Vehicle?.Make @record.Vehicle?.Model</td>
+                        <td>@record.ServiceName</td>
+                        <td>@record.LastCompletedMileage</td>
+                        <td>@record.NextDueMileage</td>
+                        <td>@record.NextDueDate</td>
+                        <td><span class="pill @status.ToString().ToLowerInvariant()">@status</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    private List<MaintenanceRecord>? records;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        records = await db.MaintenanceRecords
+            .Include(m => m.Vehicle)
+            .AsNoTracking()
+            .OrderBy(m => m.NextDueDate)
+            .ToListAsync();
+    }
+}

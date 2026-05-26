@@ -1,0 +1,193 @@
+@page "/vehicles/{Id:int}"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject VehicleImageService VehicleImages
+@inject ValuationQualityService ValuationQualityService
+
+<PageTitle>Vehicle Details</PageTitle>
+
+@if (vehicle is null)
+{
+    <p>Loading vehicle...</p>
+}
+else
+{
+    <section class="vehicle-image-card panel">
+        <img class="vehicle-thumb" src="@VehicleImages.GetVehicleImagePath(vehicle)" alt="@($"{vehicle.Year} {vehicle.Make} {vehicle.Model} thumbnail")" loading="lazy" />
+        <div>
+            <h1>@vehicle.Year @vehicle.Make @vehicle.Model</h1>
+            <p class="muted">Plate @vehicle.LicensePlate · @vehicle.CurrentMileage.ToString("N0") miles · Status: @vehicle.Status</p>
+            @if (!string.IsNullOrWhiteSpace(vehicle.Color) || vehicle.BodyType.HasValue)
+            {
+                <p class="muted">@string.Join(" · ", new[] { vehicle.Color, vehicle.BodyType?.ToString() }.Where(value => !string.IsNullOrWhiteSpace(value)))</p>
+            }
+        </div>
+    </section>
+
+    <div class="action-links">
+        <a class="button-link" href="@($"/vehicles/{vehicle.Id}/edit")">Edit Vehicle</a>
+        <a class="button-link" href="@($"/trips/add?vehicleId={vehicle.Id}")">Add Trip Income</a>
+        <a class="button-link" href="@($"/expenses/add?vehicleId={vehicle.Id}")">Add Expense</a>
+        <a class="button-link" href="@($"/maintenance-records/add?vehicleId={vehicle.Id}")">Add Maintenance</a>
+        <a class="button-link" href="@($"/values/add?vehicleId={vehicle.Id}")">Add Value Snapshot</a>
+        <a class="button-link" href="@($"/listing-settings/add?vehicleId={vehicle.Id}")">Add Listing Snapshot</a>
+        <a class="button-link secondary" href="@($"/trips?vehicleId={vehicle.Id}")">View Trips</a>
+        <a class="button-link secondary" href="@($"/expenses?vehicleId={vehicle.Id}")">View Expenses</a>
+        <a class="button-link secondary" href="@($"/maintenance-records?vehicleId={vehicle.Id}")">View Maintenance</a>
+        <a class="button-link secondary" href="@($"/values?vehicleId={vehicle.Id}")">View Value Snapshots</a>
+        <a class="button-link secondary" href="@($"/listing-settings?vehicleId={vehicle.Id}")">View Listing Snapshots</a>
+    </div>
+
+    <section class="metric-grid">
+        <div class="metric-card"><span>Purchase Price</span><strong>@vehicle.PurchasePrice.ToString("C")</strong></div>
+        <div class="metric-card"><span>Monthly Payment</span><strong>@vehicle.MonthlyPayment.ToString("C")</strong></div>
+        <div class="metric-card"><span>Insurance</span><strong>@vehicle.InsuranceMonthly.ToString("C")</strong></div>
+        <div class="metric-card"><span>Latest Trade-In Value</span><strong>@LatestValue().ToString("C")</strong></div>
+    </section>
+
+    <section class="panel">
+        <h2>Valuation Quality</h2>
+        @if (valuationQuality is null)
+        {
+            <p class="muted">Valuation quality information is unavailable.</p>
+        }
+        else
+        {
+            <p>
+                <span class="quality-pill @GetValuationStatusClass(valuationQuality.Status)">@valuationQuality.Status</span>
+            </p>
+            <p><strong>Latest value source:</strong> @(string.IsNullOrWhiteSpace(valuationQuality.LatestValueSource) ? "Not provided" : valuationQuality.LatestValueSource)</p>
+            <p><strong>Source date:</strong> @(valuationQuality.LatestSourceDate?.ToString("yyyy-MM-dd") ?? "Not provided")</p>
+            <p><strong>Confidence level:</strong> @(string.IsNullOrWhiteSpace(valuationQuality.LatestConfidenceLevel) ? "Not provided" : valuationQuality.LatestConfidenceLevel)</p>
+
+            @if (valuationQuality.Issues.Count > 0)
+            {
+                <ul class="issue-list">
+                    @foreach (var issue in valuationQuality.Issues)
+                    {
+                        <li>
+                            <span class="quality-pill @GetValuationStatusClass(issue.Level)">@issue.Level</span>
+                            @issue.Message
+                        </li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <p class="muted">Valuation data quality checks passed.</p>
+            }
+
+            <p><a class="button-link secondary" href="@($"/valuation-research?vehicleId={vehicle.Id}")">Open Valuation Research</a></p>
+        }
+    </section>
+
+    <section class="panel">
+        <h2>Listing Settings</h2>
+        <table>
+            <thead>
+                <tr><th>Snapshot Date</th><th>Daily</th><th>Weekend</th><th>Weekly Discount</th><th>Monthly Discount</th><th>Availability</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>@LatestListingSnapshot()?.SnapshotDate.ToShortDateString()</td>
+                    <td>@LatestListingSnapshot()?.DailyPrice.ToString("C")</td>
+                    <td>@LatestListingSnapshot()?.WeekendPrice.ToString("C")</td>
+                    <td>@LatestListingSnapshot()?.WeeklyDiscountPercent.ToString("N0")%</td>
+                    <td>@LatestListingSnapshot()?.MonthlyDiscountPercent.ToString("N0")%</td>
+                    <td>@LatestListingSnapshot()?.AvailabilityStatus</td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel">
+        <h2>Recent Trips</h2>
+        <table>
+            <thead>
+                <tr><th>Dates</th><th>Payout</th><th>Reimbursements</th><th>Miles</th><th>Delivery</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var trip in vehicle.Trips.OrderByDescending(t => t.StartDate))
+                {
+                    <tr>
+                        <td>@trip.StartDate.ToShortDateString() - @trip.EndDate.ToShortDateString()</td>
+                        <td>@trip.TuroPayout.ToString("C")</td>
+                        <td>@trip.Reimbursements.ToString("C")</td>
+                        <td>@trip.MilesDriven</td>
+                        <td>@(trip.DeliveryEnabled ? "Yes" : "No")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel">
+        <h2>Maintenance</h2>
+        <table>
+            <thead>
+                <tr><th>Service</th><th>Next Mileage</th><th>Next Date</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var record in vehicle.MaintenanceRecords)
+                {
+                    var status = record.GetStatus(vehicle.CurrentMileage, DateOnly.FromDateTime(DateTime.Today));
+                    <tr>
+                        <td>@record.ServiceName</td>
+                        <td>@record.NextDueMileage</td>
+                        <td>@record.NextDueDate</td>
+                        <td><span class="pill @status.ToString().ToLowerInvariant()">@status</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Vehicle? vehicle;
+    private VehicleValuationQualityResult? valuationQuality;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var vehicleTask = db.Vehicles
+            .Include(v => v.Trips)
+            .Include(v => v.Expenses)
+            .Include(v => v.MaintenanceRecords)
+            .Include(v => v.ListingSettingSnapshots)
+            .Include(v => v.ValueSnapshots)
+            .AsSplitQuery()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(v => v.Id == Id);
+
+        var qualityTask = ValuationQualityService.GetVehicleValuationQualityAsync(Id);
+
+        await Task.WhenAll(vehicleTask, qualityTask);
+        vehicle = await vehicleTask;
+        valuationQuality = await qualityTask;
+    }
+
+    private decimal LatestValue()
+    {
+        return vehicle?.ValueSnapshots.OrderByDescending(v => v.SnapshotDate).FirstOrDefault()?.TradeInValue ?? 0m;
+    }
+
+    private ListingSettingSnapshot? LatestListingSnapshot()
+    {
+        return vehicle?.ListingSettingSnapshots.OrderByDescending(v => v.SnapshotDate).FirstOrDefault();
+    }
+
+    private static string GetValuationStatusClass(ValuationQualityLevel level)
+    {
+        return level switch
+        {
+            ValuationQualityLevel.Good => "quality-good",
+            ValuationQualityLevel.Warning => "quality-warning",
+            ValuationQualityLevel.Critical => "quality-critical",
+            _ => "quality-warning"
+        };
+    }
+}

@@ -1,0 +1,89 @@
+@page "/onboarding"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject OnboardingService OnboardingService
+
+<PageTitle>Setup Wizard</PageTitle>
+
+<h1>Onboarding / Setup Wizard</h1>
+<p class="muted">Use this first-time setup checklist to get FleetIQ fully operational.</p>
+
+@if (report is null)
+{
+    <p>Loading setup wizard...</p>
+}
+else
+{
+    <section class="metric-grid">
+        <div class="metric-card"><span>Completed</span><strong>@report.CompletedCount</strong></div>
+        <div class="metric-card warning"><span>Needs Attention</span><strong>@report.NeedsAttentionCount</strong></div>
+        <div class="metric-card"><span>Not Started</span><strong>@report.NotStartedCount</strong></div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-header">
+            <h2>Setup Steps</h2>
+            <button type="button" class="button-link secondary" @onclick="RefreshAsync">Refresh Status</button>
+        </div>
+
+        <div class="onboarding-grid">
+            @foreach (var step in report.Steps.OrderBy(s => s.StepNumber))
+            {
+                <article class="onboarding-step-card">
+                    <div class="onboarding-step-header">
+                        <div>
+                            <p class="onboarding-step-number">Step @step.StepNumber</p>
+                            <h3>@step.Title</h3>
+                        </div>
+                        <span class="quality-pill @GetStatusClass(step.Status)">@GetStatusLabel(step.Status)</span>
+                    </div>
+
+                    <p><strong>What to do:</strong> @step.ShortExplanation</p>
+                    <p><strong>Why it matters:</strong> @step.WhyItMatters</p>
+
+                    <div class="action-links">
+                        @foreach (var action in step.Actions)
+                        {
+                            <a class="button-link" href="@action.Href">@action.Text</a>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private OnboardingReport? report;
+
+    protected override async Task OnInitializedAsync()
+    {
+        report = await OnboardingService.GetReportAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        report = await OnboardingService.GetReportAsync();
+    }
+
+    private static string GetStatusClass(OnboardingStepStatus status)
+    {
+        return status switch
+        {
+            OnboardingStepStatus.Completed => "quality-good",
+            OnboardingStepStatus.NeedsAttention => "quality-warning",
+            OnboardingStepStatus.NotStarted => "quality-critical",
+            _ => "quality-warning"
+        };
+    }
+
+    private static string GetStatusLabel(OnboardingStepStatus status)
+    {
+        return status switch
+        {
+            OnboardingStepStatus.Completed => "Completed",
+            OnboardingStepStatus.NeedsAttention => "Needs Attention",
+            OnboardingStepStatus.NotStarted => "Not Started",
+            _ => "Needs Attention"
+        };
+    }
+}

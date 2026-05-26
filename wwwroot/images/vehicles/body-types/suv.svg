@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="SUV thumbnail">
+  <rect width="320" height="180" rx="24" fill="#f8fafc"/>
+  <circle cx="86" cy="132" r="23" fill="#111827"/>
+  <circle cx="234" cy="132" r="23" fill="#111827"/>
+  <path d="M46 121c9-17 24-28 44-32l32-8h72c21 0 39 9 52 24l15 17c9 10 14 22 14 35v1H34v-11c0-11 4-21 12-26z" fill="#0f766e"/>
+  <path d="M82 88h118c16 0 29 6 39 18l12 14H66l16-32z" fill="#14b8a6"/>
+  <rect x="78" y="102" width="176" height="17" rx="8.5" fill="#134e4a" opacity="0.14"/>
+</svg>

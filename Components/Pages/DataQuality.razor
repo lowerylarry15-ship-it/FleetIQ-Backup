@@ -1,0 +1,156 @@
+@page "/data-quality"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject DataQualityService DataQualityService
+@inject ValuationQualityService ValuationQualityService
+
+<PageTitle>Data Quality</PageTitle>
+
+<h1>Data Quality / Setup Checklist</h1>
+<p class="muted">Review checklist readiness for each vehicle and fix the highest-impact data gaps first.</p>
+
+@if (report is null)
+{
+    <p>Loading data quality report...</p>
+}
+else
+{
+    <section class="metric-grid">
+        <div class="metric-card"><span>Total Vehicles Checked</span><strong>@report.TotalVehiclesChecked</strong></div>
+        <div class="metric-card"><span>Vehicles Ready for Reliable Analysis</span><strong>@report.VehiclesReadyForReliableAnalysis</strong></div>
+        <div class="metric-card warning"><span>Vehicles Needing Attention</span><strong>@report.VehiclesNeedingAttention</strong></div>
+        <div class="metric-card warning"><span>Critical Issues</span><strong>@report.CriticalIssues</strong></div>
+    </section>
+
+    <section class="panel">
+        <h2>Recommendations</h2>
+        <p><strong>What should I fix first?</strong><br />@report.Recommendations.WhatToFixFirst</p>
+        <p><strong>Which vehicles need setup completed?</strong><br />@report.Recommendations.VehiclesNeedingSetup</p>
+        <p><strong>What data is required before Profit Intelligence is reliable?</strong><br />@report.Recommendations.ProfitIntelligenceDataRequirements</p>
+    </section>
+
+    <section class="panel">
+        <h2>Valuation Quality Issues</h2>
+        @if (valuationQualityIssues.Count == 0)
+        {
+            <p class="muted">No valuation quality issues detected.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr>
+                        <th>Vehicle</th>
+                        <th>Status</th>
+                        <th>Issues</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in valuationQualityIssues)
+                    {
+                        <tr>
+                            <td>@item.VehicleName</td>
+                            <td><span class="quality-pill @GetValuationStatusClass(item.Status)">@item.Status</span></td>
+                            <td>@string.Join("; ", item.Issues.Select(i => i.Message))</td>
+                            <td><a href="@($"/valuation-research?vehicleId={item.VehicleId}")">Open Valuation Research</a></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="panel">
+        <h2>Vehicle Checklist</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th>
+                    <th>Status</th>
+                    <th>Warnings</th>
+                    <th>Critical</th>
+                    <th>Issues</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (report.VehicleRows.Count == 0)
+                {
+                    <tr><td colspan="5">No vehicles found.</td></tr>
+                }
+                else
+                {
+                    @foreach (var row in report.VehicleRows)
+                    {
+                        <tr>
+                            <td><a href="@($"/vehicles/{row.VehicleId}")">@row.VehicleName</a></td>
+                            <td>
+                                <span class="quality-pill @GetStatusClass(row.Status)">@row.Status</span>
+                            </td>
+                            <td>@row.WarningIssueCount</td>
+                            <td>@row.CriticalIssueCount</td>
+                            <td>
+                                @if (row.Issues.Count == 0)
+                                {
+                                    <span class="muted">No issues</span>
+                                }
+                                else
+                                {
+                                    <ul class="issue-list">
+                                        @foreach (var issue in row.Issues)
+                                        {
+                                            <li>
+                                                <span class="quality-pill @GetStatusClass(issue.Level)">@issue.Level</span>
+                                                @issue.Details
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    private DataQualityReport? report;
+    private List<VehicleValuationQualityResult> valuationQualityIssues = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var reportTask = DataQualityService.GetReportAsync();
+        var valuationTask = ValuationQualityService.GetFleetValuationQualityAsync();
+
+        await Task.WhenAll(reportTask, valuationTask);
+
+        report = await reportTask;
+        valuationQualityIssues = (await valuationTask)
+            .Where(v => v.Status != ValuationQualityLevel.Good)
+            .OrderBy(v => v.VehicleName)
+            .ToList();
+    }
+
+    private static string GetStatusClass(DataQualityLevel level)
+    {
+        return level switch
+        {
+            DataQualityLevel.Good => "quality-good",
+            DataQualityLevel.Warning => "quality-warning",
+            DataQualityLevel.Critical => "quality-critical",
+            _ => "quality-warning"
+        };
+    }
+
+    private static string GetValuationStatusClass(ValuationQualityLevel level)
+    {
+        return level switch
+        {
+            ValuationQualityLevel.Good => "quality-good",
+            ValuationQualityLevel.Warning => "quality-warning",
+            ValuationQualityLevel.Critical => "quality-critical",
+            _ => "quality-warning"
+        };
+    }
+}

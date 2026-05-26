@@ -1,0 +1,187 @@
+@page "/vehicles/{Id:int}/edit"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Edit Vehicle</PageTitle>
+
+@if (model is null)
+{
+    <p>Loading vehicle...</p>
+}
+else
+{
+    <h1>Edit Vehicle</h1>
+    <p class="muted">Update vehicle details and fixed costs.</p>
+    <p class="field-help">FleetIQ can automatically choose a generic thumbnail using color, make, model, and body type. You can optionally provide a custom photo path later.</p>
+
+    <section class="form-panel">
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <p class="validation">@errorMessage</p>
+        }
+
+        <EditForm Model="model" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation" />
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Year</label>
+                    <InputNumber @bind-Value="model.Year" />
+                    <ValidationMessage For="@(() => model.Year)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Make</label>
+                    <InputText @bind-Value="model.Make" />
+                    <ValidationMessage For="@(() => model.Make)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Model</label>
+                    <InputText @bind-Value="model.Model" />
+                    <ValidationMessage For="@(() => model.Model)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Color</label>
+                    <InputText @bind-Value="model.Color" />
+                </div>
+
+                <div class="field">
+                    <label>Body Type</label>
+                    <InputSelect TValue="VehicleBodyType?" @bind-Value="model.BodyType">
+                        <option value="">Auto / Unspecified</option>
+                        @foreach (var bodyType in Enum.GetValues<VehicleBodyType>())
+                        {
+                            <option value="@bodyType">@bodyType</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>VIN</label>
+                    <InputText @bind-Value="model.Vin" />
+                    <ValidationMessage For="@(() => model.Vin)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>License Plate</label>
+                    <InputText @bind-Value="model.LicensePlate" />
+                </div>
+
+                <div class="field">
+                    <label>Current Mileage</label>
+                    <InputNumber @bind-Value="model.CurrentMileage" />
+                    <ValidationMessage For="@(() => model.CurrentMileage)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Purchase Price</label>
+                    <InputNumber @bind-Value="model.PurchasePrice" />
+                    <ValidationMessage For="@(() => model.PurchasePrice)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Purchase Date</label>
+                    <InputDate TValue="DateOnly" @bind-Value="model.PurchaseDate" />
+                </div>
+
+                <div class="field">
+                    <label>Monthly Payment</label>
+                    <InputNumber @bind-Value="model.MonthlyPayment" />
+                    <ValidationMessage For="@(() => model.MonthlyPayment)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Insurance Monthly</label>
+                    <InputNumber @bind-Value="model.InsuranceMonthly" />
+                    <ValidationMessage For="@(() => model.InsuranceMonthly)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Status</label>
+                    <InputSelect TValue="VehicleStatus" @bind-Value="model.Status">
+                        @foreach (var status in Enum.GetValues<VehicleStatus>())
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="field">
+                    <label>Registration Expiration</label>
+                    <InputDate TValue="DateOnly?" @bind-Value="model.RegistrationExpiration" />
+                </div>
+
+                <div class="field">
+                    <label>Inspection Expiration</label>
+                    <InputDate TValue="DateOnly?" @bind-Value="model.InspectionExpiration" />
+                </div>
+
+                <div class="field wide">
+                    <label>Custom Photo Path</label>
+                    <InputText @bind-Value="model.CustomPhotoPath" placeholder="/images/vehicles/custom/my-vehicle.svg" />
+                    <p class="field-help">Optional advanced field. Use a local app-relative image path if you want to override FleetIQ's generic thumbnail.</p>
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="button-link" type="submit">Save Changes</button>
+                <a class="button-link secondary" href="@($"/vehicles/{Id}")">Cancel</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Vehicle? model;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        model = await db.Vehicles.AsNoTracking().FirstOrDefaultAsync(v => v.Id == Id);
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (model is null)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var vehicle = await db.Vehicles.FirstOrDefaultAsync(v => v.Id == Id);
+
+        if (vehicle is null)
+        {
+            errorMessage = "Vehicle not found. It may have been deleted.";
+            return;
+        }
+
+        vehicle.Year = model.Year;
+        vehicle.Make = model.Make;
+        vehicle.Model = model.Model;
+        vehicle.Color = model.Color;
+        vehicle.BodyType = model.BodyType;
+        vehicle.CustomPhotoPath = model.CustomPhotoPath;
+        vehicle.Vin = model.Vin;
+        vehicle.LicensePlate = model.LicensePlate;
+        vehicle.CurrentMileage = model.CurrentMileage;
+        vehicle.PurchasePrice = model.PurchasePrice;
+        vehicle.PurchaseDate = model.PurchaseDate;
+        vehicle.MonthlyPayment = model.MonthlyPayment;
+        vehicle.InsuranceMonthly = model.InsuranceMonthly;
+        vehicle.Status = model.Status;
+        vehicle.RegistrationExpiration = model.RegistrationExpiration;
+        vehicle.InspectionExpiration = model.InspectionExpiration;
+
+        await db.SaveChangesAsync();
+        Nav.NavigateTo($"/vehicles/{Id}");
+    }
+}

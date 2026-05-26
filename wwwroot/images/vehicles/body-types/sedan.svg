@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="Sedan thumbnail">
+  <rect width="320" height="180" rx="24" fill="#eff6ff"/>
+  <circle cx="88" cy="132" r="22" fill="#1f2937"/>
+  <circle cx="230" cy="132" r="22" fill="#1f2937"/>
+  <path d="M50 120c7-19 23-33 46-37l38-6h77c18 0 34 8 45 21l20 22c7 8 11 19 11 30v2H40v-12c0-8 4-16 10-20z" fill="#2563eb"/>
+  <path d="M92 88h108c13 0 24 5 31 16l15 18H74l18-34z" fill="#60a5fa"/>
+  <rect x="74" y="103" width="178" height="16" rx="8" fill="#0f172a" opacity="0.12"/>
+</svg>

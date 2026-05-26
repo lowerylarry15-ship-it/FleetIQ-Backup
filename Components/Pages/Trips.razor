@@ -1,0 +1,116 @@
+@page "/trips"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IJSRuntime JS
+
+<PageTitle>Trips / Income</PageTitle>
+
+<h1>Trips / Income</h1>
+<p class="muted">Manage trip income records by vehicle.</p>
+
+<p>
+    <a class="button-link" href="@AddHref">Add Trip Income</a>
+</p>
+
+<section class="panel">
+    <table>
+        <thead>
+            <tr>
+                <th>Vehicle</th>
+                <th>Trip Dates</th>
+                <th>Payout</th>
+                <th>Reimbursements</th>
+                <th>Miles</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (trips.Count == 0)
+            {
+                <tr>
+                    <td colspan="6">No trips found.</td>
+                </tr>
+            }
+            else
+            {
+                @foreach (var trip in trips)
+                {
+                    <tr>
+                        <td>@VehicleName(trip)</td>
+                        <td>@trip.StartDate.ToShortDateString() - @trip.EndDate.ToShortDateString()</td>
+                        <td>@trip.TuroPayout.ToString("C")</td>
+                        <td>@trip.Reimbursements.ToString("C")</td>
+                        <td>@trip.MilesDriven</td>
+                        <td>
+                            <a href="@($"/trips/{trip.Id}/edit")">Edit</a>
+                            |
+                            <a href="@($"/vehicles/{trip.VehicleId}")">Details</a>
+                            |
+                            <a href="#" @onclick="async (e) => await DeleteTripAsync(trip.Id)">Delete</a>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</section>
+
+@code {
+    [SupplyParameterFromQuery]
+    public int? VehicleId { get; set; }
+
+    private readonly List<Trip> trips = new();
+
+    private string AddHref => VehicleId.HasValue ? $"/trips/add?vehicleId={VehicleId.Value}" : "/trips/add";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadTripsAsync();
+    }
+
+    private async Task LoadTripsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        IQueryable<Trip> query = db.Trips.Include(t => t.Vehicle).AsNoTracking();
+
+        if (VehicleId.HasValue)
+        {
+            query = query.Where(t => t.VehicleId == VehicleId.Value);
+        }
+
+        trips.Clear();
+        trips.AddRange(await query.OrderByDescending(t => t.StartDate).ToListAsync());
+    }
+
+    private string VehicleName(Trip trip)
+    {
+        if (trip.Vehicle is null)
+        {
+            return $"Vehicle #{trip.VehicleId}";
+        }
+
+        return $"{trip.Vehicle.Year} {trip.Vehicle.Make} {trip.Vehicle.Model}";
+    }
+
+    private async Task DeleteTripAsync(int id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Delete this trip income record?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var trip = await db.Trips.FirstOrDefaultAsync(t => t.Id == id);
+
+        if (trip is null)
+        {
+            return;
+        }
+
+        db.Trips.Remove(trip);
+        await db.SaveChangesAsync();
+
+        await LoadTripsAsync();
+    }
+}

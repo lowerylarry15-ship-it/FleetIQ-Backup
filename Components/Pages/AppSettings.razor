@@ -1,0 +1,147 @@
+@page "/app-settings"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@inject AppSettingsService AppSettingsService
+
+<PageTitle>App Settings</PageTitle>
+
+<h1>App Settings</h1>
+<p class="muted">Manage default business assumptions used across analysis and reporting workflows.</p>
+
+@if (!string.IsNullOrWhiteSpace(saveMessage))
+{
+    <p class="muted">@saveMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <p class="validation">@errorMessage</p>
+}
+
+@if (settings is null)
+{
+    <p>Loading app settings...</p>
+}
+else
+{
+    <EditForm Model="settings" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <section class="form-panel">
+            <div class="form-grid">
+                <div class="field">
+                    <label>Default depreciation per mile</label>
+                    <InputNumber @bind-Value="settings.DefaultDepreciationPerMile" step="0.01" />
+                    <ValidationMessage For="@(() => settings.DefaultDepreciationPerMile)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Maintenance due soon mileage threshold</label>
+                    <InputNumber @bind-Value="settings.MaintenanceDueSoonMileageThreshold" />
+                    <ValidationMessage For="@(() => settings.MaintenanceDueSoonMileageThreshold)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Maintenance due soon days threshold</label>
+                    <InputNumber @bind-Value="settings.MaintenanceDueSoonDaysThreshold" />
+                    <ValidationMessage For="@(() => settings.MaintenanceDueSoonDaysThreshold)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Default repair reserve per mile</label>
+                    <InputNumber @bind-Value="settings.DefaultRepairReservePerMile" step="0.01" />
+                    <ValidationMessage For="@(() => settings.DefaultRepairReservePerMile)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Default cleaning cost per trip</label>
+                    <InputNumber @bind-Value="settings.DefaultCleaningCostPerTrip" step="0.01" />
+                    <ValidationMessage For="@(() => settings.DefaultCleaningCostPerTrip)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Preferred currency symbol</label>
+                    <InputText @bind-Value="settings.PreferredCurrencySymbol" />
+                    <ValidationMessage For="@(() => settings.PreferredCurrencySymbol)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Default monthly insurance allocation method</label>
+                    <InputSelect @bind-Value="settings.DefaultMonthlyInsuranceAllocationMethod">
+                        <option value="Per Vehicle">Per Vehicle</option>
+                        <option value="Per Trip">Per Trip</option>
+                        <option value="Per Mile">Per Mile</option>
+                        <option value="Even Split">Even Split</option>
+                    </InputSelect>
+                    <ValidationMessage For="@(() => settings.DefaultMonthlyInsuranceAllocationMethod)" class="validation" />
+                </div>
+
+                <div class="field">
+                    <label>Default monthly payment allocation method</label>
+                    <InputSelect @bind-Value="settings.DefaultMonthlyPaymentAllocationMethod">
+                        <option value="Per Vehicle">Per Vehicle</option>
+                        <option value="Per Trip">Per Trip</option>
+                        <option value="Per Mile">Per Mile</option>
+                        <option value="Even Split">Even Split</option>
+                    </InputSelect>
+                    <ValidationMessage For="@(() => settings.DefaultMonthlyPaymentAllocationMethod)" class="validation" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="button-link" disabled="@isSaving">@((isSaving ? "Saving..." : "Save Settings"))</button>
+                <button type="button" class="button-link secondary" @onclick="ReloadAsync" disabled="@isSaving">Reload</button>
+            </div>
+        </section>
+    </EditForm>
+}
+
+@code {
+    private AppSetting? settings;
+    private bool isSaving;
+    private string saveMessage = string.Empty;
+    private string errorMessage = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (settings is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = string.Empty;
+        saveMessage = string.Empty;
+
+        try
+        {
+            settings = await AppSettingsService.SaveSettingsAsync(settings);
+            saveMessage = "Settings saved.";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unable to save settings: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        saveMessage = "Settings reloaded.";
+    }
+
+    private async Task LoadAsync()
+    {
+        errorMessage = string.Empty;
+        settings = await AppSettingsService.GetSettingsAsync();
+    }
+}

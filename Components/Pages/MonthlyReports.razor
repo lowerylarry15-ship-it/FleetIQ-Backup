@@ -1,0 +1,271 @@
+@page "/monthly-reports"
+@rendermode @(new InteractiveServerRenderMode(prerender: true))
+@using System.Globalization
+@using System.Text
+@inject MonthlyReportService ReportService
+@inject IJSRuntime JS
+
+<PageTitle>Monthly Reports</PageTitle>
+
+<h1>Monthly Owner Reports</h1>
+<p class="muted">Operational and profitability summary by month, year, and optional vehicle.</p>
+
+<section class="form-panel">
+    <div class="form-grid">
+        <div class="field">
+            <label>Month</label>
+            <InputSelect TValue="int" @bind-Value="selectedMonth">
+                @foreach (var month in Enumerable.Range(1, 12))
+                {
+                    <option value="@month">@CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(month)</option>
+                }
+            </InputSelect>
+        </div>
+
+        <div class="field">
+            <label>Year</label>
+            <InputSelect TValue="int" @bind-Value="selectedYear">
+                @foreach (var year in years)
+                {
+                    <option value="@year">@year</option>
+                }
+            </InputSelect>
+        </div>
+
+        <div class="field">
+            <label>Vehicle</label>
+            <InputSelect TValue="int?" @bind-Value="selectedVehicleId">
+                <option value="">All Vehicles</option>
+                @foreach (var vehicle in vehicles)
+                {
+                    <option value="@vehicle.Id">@vehicle.Name</option>
+                }
+            </InputSelect>
+        </div>
+    </div>
+
+    <div class="form-actions">
+        <button type="button" class="button-link" @onclick="LoadReportAsync">Run Report</button>
+        <button type="button" class="button-link" @onclick="ExportCsvAsync">Export CSV</button>
+        <button type="button" class="button-link secondary" @onclick="PrintReportAsync">Print Report</button>
+    </div>
+</section>
+
+@if (report is null)
+{
+    <p>Loading monthly report...</p>
+}
+else
+{
+    <section class="metric-grid">
+        <div class="metric-card"><span>Total Turo Payout</span><strong>@Fmt(report.TotalTuroPayout)</strong></div>
+        <div class="metric-card"><span>Total Reimbursements</span><strong>@Fmt(report.TotalReimbursements)</strong></div>
+        <div class="metric-card"><span>Total Income</span><strong>@Fmt(report.TotalIncome)</strong></div>
+        <div class="metric-card"><span>Total Expenses</span><strong>@Fmt(report.TotalExpenses)</strong></div>
+        <div class="metric-card"><span>Estimated Depreciation</span><strong>@Fmt(report.EstimatedDepreciation)</strong></div>
+        <div class="metric-card"><span>Estimated Fixed Costs</span><strong>@Fmt(report.EstimatedFixedCosts)</strong></div>
+        <div class="metric-card highlight"><span>True Profit</span><strong>@Fmt(report.TrueProfit)</strong></div>
+        <div class="metric-card"><span>Profit / Mile</span><strong>@Fmt(report.ProfitPerMile)</strong></div>
+        <div class="metric-card"><span>Number of Trips</span><strong>@report.NumberOfTrips</strong></div>
+        <div class="metric-card"><span>Total Booked Days</span><strong>@report.TotalBookedDays</strong></div>
+        <div class="metric-card"><span>Best Performing Vehicle</span><strong>@report.BestPerformingVehicle</strong></div>
+        <div class="metric-card"><span>Worst Performing Vehicle</span><strong>@report.WorstPerformingVehicle</strong></div>
+        <div class="metric-card warning"><span>Maintenance Due Soon</span><strong>@report.MaintenanceDueSoon</strong></div>
+        <div class="metric-card warning"><span>Overdue Maintenance</span><strong>@report.OverdueMaintenance</strong></div>
+    </section>
+
+    <section class="panel">
+        <h2>Recommended Owner Actions</h2>
+        @if (report.RecommendedOwnerActions.Count == 0)
+        {
+            <p>No recommendations available.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var action in report.RecommendedOwnerActions)
+                {
+                    <li>@action</li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="panel">
+        <h2>Vehicle Breakdown</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th>
+                    <th>Trips</th>
+                    <th>Booked Days</th>
+                    <th>Income</th>
+                    <th>Expenses</th>
+                    <th>Depreciation</th>
+                    <th>True Profit</th>
+                    <th>Profit / Mile</th>
+                    <th>Recommendation</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (report.VehicleRows.Count == 0)
+                {
+                    <tr><td colspan="9">No monthly vehicle data found.</td></tr>
+                }
+                else
+                {
+                    @foreach (var row in report.VehicleRows)
+                    {
+                        <tr>
+                            <td><a href="@($"/vehicles/{row.VehicleId}")">@row.VehicleName</a></td>
+                            <td>@row.Trips</td>
+                            <td>@row.BookedDays</td>
+                            <td>@Fmt(row.TotalIncome)</td>
+                            <td>@Fmt(row.TotalExpenses)</td>
+                            <td>@Fmt(row.EstimatedDepreciation)</td>
+                            <td class="strong">@Fmt(row.TrueProfit)</td>
+                            <td>@Fmt(row.ProfitPerMile)</td>
+                            <td>@row.Recommendation</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+<script>
+    window.fleetIQ = window.fleetIQ || {};
+
+    window.fleetIQ.downloadCsv = (fileName, content) => {
+        const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
+
+    window.fleetIQ.printReport = () => {
+        window.print();
+    };
+</script>
+
+@code {
+    private MonthlyOwnerReport? report;
+    private List<int> years = new();
+    private List<VehicleFilterOption> vehicles = new();
+    private int selectedMonth = DateTime.Today.Month;
+    private int selectedYear = DateTime.Today.Year;
+    private int? selectedVehicleId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        years = await ReportService.GetAvailableYearsAsync();
+        vehicles = await ReportService.GetVehicleFilterOptionsAsync();
+
+        if (!years.Contains(selectedYear) && years.Count > 0)
+        {
+            selectedYear = years[0];
+        }
+
+        await LoadReportAsync();
+    }
+
+    private async Task LoadReportAsync()
+    {
+        report = await ReportService.GetMonthlyReportAsync(selectedYear, selectedMonth, selectedVehicleId);
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        if (report is null)
+        {
+            return;
+        }
+
+        var csv = BuildCsv(report);
+        var fileName = $"FleetIQ_MonthlyReport_{selectedYear}_{selectedMonth:D2}.csv";
+        await JS.InvokeVoidAsync("fleetIQ.downloadCsv", fileName, csv);
+    }
+
+    private async Task PrintReportAsync()
+    {
+        await JS.InvokeVoidAsync("fleetIQ.printReport");
+    }
+
+    private string BuildCsv(MonthlyOwnerReport data)
+    {
+        var sb = new StringBuilder();
+        var monthName = CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(data.Month);
+        var vehicleFilterName = selectedVehicleId.HasValue
+            ? vehicles.FirstOrDefault(v => v.Id == selectedVehicleId.Value)?.Name ?? "Unknown Vehicle"
+            : "All Vehicles";
+
+        sb.AppendLine("Monthly Owner Report");
+        sb.AppendLine($"Report Month,{EscapeCsv(monthName)}");
+        sb.AppendLine($"Report Year,{data.Year}");
+        sb.AppendLine($"Vehicle Filter,{EscapeCsv(vehicleFilterName)}");
+        sb.AppendLine();
+
+        sb.AppendLine("Summary Metrics");
+        sb.AppendLine("Metric,Value");
+        sb.AppendLine($"Total Turo Payout,{data.TotalTuroPayout:0.00}");
+        sb.AppendLine($"Total Reimbursements,{data.TotalReimbursements:0.00}");
+        sb.AppendLine($"Total Income,{data.TotalIncome:0.00}");
+        sb.AppendLine($"Total Expenses,{data.TotalExpenses:0.00}");
+        sb.AppendLine($"Estimated Depreciation,{data.EstimatedDepreciation:0.00}");
+        sb.AppendLine($"Estimated Fixed Costs,{data.EstimatedFixedCosts:0.00}");
+        sb.AppendLine($"True Profit,{data.TrueProfit:0.00}");
+        sb.AppendLine($"Profit Per Mile,{data.ProfitPerMile:0.00}");
+        sb.AppendLine($"Number of Trips,{data.NumberOfTrips}");
+        sb.AppendLine($"Total Booked Days,{data.TotalBookedDays}");
+        sb.AppendLine($"Best Performing Vehicle,{EscapeCsv(data.BestPerformingVehicle)}");
+        sb.AppendLine($"Worst Performing Vehicle,{EscapeCsv(data.WorstPerformingVehicle)}");
+        sb.AppendLine($"Maintenance Due Soon,{data.MaintenanceDueSoon}");
+        sb.AppendLine($"Overdue Maintenance,{data.OverdueMaintenance}");
+        sb.AppendLine();
+
+        sb.AppendLine("Vehicle Breakdown");
+        sb.AppendLine("Vehicle,Trips,Booked Days,Income,Expenses,Depreciation,True Profit,Profit Per Mile,Recommendation");
+        foreach (var row in data.VehicleRows)
+        {
+            sb.AppendLine(string.Join(",",
+                EscapeCsv(row.VehicleName),
+                row.Trips,
+                row.BookedDays,
+                row.TotalIncome.ToString("0.00", CultureInfo.InvariantCulture),
+                row.TotalExpenses.ToString("0.00", CultureInfo.InvariantCulture),
+                row.EstimatedDepreciation.ToString("0.00", CultureInfo.InvariantCulture),
+                row.TrueProfit.ToString("0.00", CultureInfo.InvariantCulture),
+                row.ProfitPerMile.ToString("0.00", CultureInfo.InvariantCulture),
+                EscapeCsv(row.Recommendation)));
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("Recommended Owner Actions");
+        sb.AppendLine("Action");
+        foreach (var action in data.RecommendedOwnerActions)
+        {
+            sb.AppendLine(EscapeCsv(action));
+        }
+
+        return sb.ToString();
+    }
+
+    private static string EscapeCsv(string value)
+    {
+        var safe = value ?? string.Empty;
+        return '"' + safe.Replace("\"", "\"\"") + '"';
+    }
+
+    private string Fmt(decimal value)
+    {
+        var symbol = report?.PreferredCurrencySymbol ?? "$";
+        var sign = value < 0 ? "-" : string.Empty;
+        return $"{sign}{symbol}{Math.Abs(value):N2}";
+    }
+}
